@@ -1,10 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use eframe::egui;
+use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
+use std::fs::File;
+use std::io::BufReader;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
+use std::time::Duration;
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -764,6 +768,55 @@ fn draw_md3_lobe_shape(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+struct LoadedTrack {
+    path: PathBuf,
+    envelope: Vec<f32>,
+    duration: f32,
+}
+
+fn compute_beat_envelope(ffmpeg: Option<&std::path::Path>, path: &PathBuf) -> (Vec<f32>, f32) {
+    let Some(ff) = ffmpeg else {
+        return (Vec::new(), 0.0);
+    };
+    let mut cmd = Command::new(ff);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+    let Ok(out) = cmd
+        .args(["-v", "quiet", "-i"])
+        .arg(path)
+        .args(["-f", "s16le", "-ac", "1", "-ar", "2000", "pipe:1"])
+        .output()
+    else {
+        return (Vec::new(), 0.0);
+    };
+    if !out.status.success() || out.stdout.len() < 4 {
+        return (Vec::new(), 0.0);
+    }
+    let samples_per_win = 40_usize; // 20ms at 2000 Hz => 50 Hz envelope
+    let total_samples = out.stdout.len() / 2;
+    let duration = total_samples as f32 / 2000.0;
+    let mut env = Vec::with_capacity(total_samples / samples_per_win + 1);
+    let mut max_val = 0.001_f32;
+    for chunk in out.stdout.chunks(samples_per_win * 2) {
+        let mut sum_sq = 0.0_f32;
+        let mut cnt = 0_usize;
+        for pair in chunk.chunks_exact(2) {
+            let s = i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0;
+            sum_sq += s * s;
+            cnt += 1;
+        }
+        let rms = if cnt > 0 { (sum_sq / cnt as f32).sqrt() } else { 0.0 };
+        if rms > max_val {
+            max_val = rms;
+        }
+        env.push(rms);
+    }
+    for v in &mut env {
+        *v = (*v / max_val).powf(0.75).clamp(0.0, 1.0);
+    }
+    (env, duration)
+}
+
 struct BassBoostApp {
     lang: Lang,
     theme: Md3Theme,
@@ -792,6 +845,17 @@ struct BassBoostApp {
     cookie_scale: f32,
     cookie_speed: f32,
     cookie_angle: f32,
+    player_open: bool,
+    player_anim: f32,
+    audio_stream: Option<(OutputStream, OutputStreamHandle)>,
+    sink: Option<Sink>,
+    player_loading: bool,
+    player_rx: Option<Receiver<Result<LoadedTrack, String>>>,
+    loaded_track: Option<LoadedTrack>,
+    is_playing: bool,
+    play_pos: f32,
+    player_vol: f32,
+    bars: [f32; 28],
 }
 
 impl BassBoostApp {
@@ -831,6 +895,17 @@ impl BassBoostApp {
             cookie_scale: 1.0,
             cookie_speed: 0.35,
             cookie_angle: 0.0,
+            player_open: false,
+            player_anim: 0.0,
+            audio_stream: OutputStream::try_default().ok(),
+            sink: None,
+            player_loading: false,
+            player_rx: None,
+            loaded_track: None,
+            is_playing: false,
+            play_pos: 0.0,
+            player_vol: 0.85,
+            bars: [0.08; 28],
         };
         app.load_settings();
         app
@@ -934,6 +1009,56 @@ impl BassBoostApp {
             let e = MODES[idx].filter_expr;
             e == "DYNAMIC_SLOW_TO_FAST" || e == "DYNAMIC_FAST_TO_SLOW"
         })
+    }
+
+    fn load_into_player(&mut self, path: PathBuf, ctx: &egui::Context) {
+        if !path.is_file() {
+            return;
+        }
+        if let Some(sink) = self.sink.take() {
+            sink.stop();
+        }
+        self.is_playing = false;
+        self.play_pos = 0.0;
+        self.player_loading = true;
+        let ffmpeg = self.ffmpeg.clone();
+        let (tx, rx) = mpsc::channel();
+        self.player_rx = Some(rx);
+        let ctx_c = ctx.clone();
+        thread::spawn(move || {
+            let (envelope, duration) = compute_beat_envelope(ffmpeg.as_deref(), &path);
+            let _ = tx.send(Ok(LoadedTrack {
+                path,
+                envelope,
+                duration,
+            }));
+            ctx_c.request_repaint();
+        });
+    }
+
+    fn start_sink_for_loaded(&mut self, start_at: f32) {
+        let Some(track) = &self.loaded_track else {
+            return;
+        };
+        let Some((_, handle)) = &self.audio_stream else {
+            return;
+        };
+        let Ok(file) = File::open(&track.path) else {
+            return;
+        };
+        let Ok(decoder) = Decoder::new(BufReader::new(file)) else {
+            return;
+        };
+        let Ok(sink) = Sink::try_new(handle) else {
+            return;
+        };
+        sink.set_volume(self.player_vol);
+        let src = decoder.skip_duration(Duration::from_secs_f32(start_at.max(0.0)));
+        sink.append(src);
+        sink.play();
+        self.sink = Some(sink);
+        self.play_pos = start_at;
+        self.is_playing = true;
     }
 
     fn t(&self, ru: &'static str, en: &'static str) -> &'static str {
@@ -1238,7 +1363,10 @@ impl eframe::App for BassBoostApp {
                             self.t("Готово", "Done"),
                             out.file_name().and_then(|s| s.to_str()).unwrap_or("")
                         );
-                        self.last_output = Some(out);
+                        self.last_output = Some(out.clone());
+                        if self.player_open && out.is_file() {
+                            self.load_into_player(out, ctx);
+                        }
                         self.refresh_folder();
                     }
                     Err(err) => {
@@ -1246,6 +1374,77 @@ impl eframe::App for BassBoostApp {
                     }
                 }
             }
+        }
+
+        if let Some(rx) = &self.player_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.player_loading = false;
+                self.player_rx = None;
+                if let Ok(track) = res {
+                    self.loaded_track = Some(track);
+                    self.start_sink_for_loaded(0.0);
+                }
+            }
+        }
+
+        let now_p = ctx.input(|i| i.time);
+        let dt_p = if self.last_time == 0.0 {
+            0.016_f32
+        } else {
+            (now_p - self.last_time).clamp(0.001, 0.05) as f32
+        };
+
+        if self.is_playing {
+            if let Some(sink) = &self.sink {
+                if sink.empty() {
+                    self.is_playing = false;
+                    self.play_pos = 0.0;
+                } else {
+                    self.play_pos += dt_p;
+                }
+            } else {
+                self.is_playing = false;
+            }
+        }
+
+        let target_anim = if self.player_open { 1.0_f32 } else { 0.0_f32 };
+        let anim_k = 1.0 - (-dt_p * 11.0).exp();
+        self.player_anim += (target_anim - self.player_anim) * anim_k;
+        if (self.player_anim - target_anim).abs() < 0.005 {
+            self.player_anim = target_anim;
+        } else {
+            ctx.request_repaint();
+        }
+
+        // Update 28 beat-reactive visualizer bars
+        let env_energy = if self.is_playing {
+            if let Some(track) = &self.loaded_track {
+                if !track.envelope.is_empty() {
+                    let idx = ((self.play_pos * 50.0) as usize).min(track.envelope.len() - 1);
+                    track.envelope[idx]
+                } else {
+                    0.45
+                }
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        };
+        let bar_k = 1.0 - (-dt_p * 18.0).exp();
+        for (i, bar) in self.bars.iter_mut().enumerate() {
+            let center_dist = ((i as f32 - 13.5).abs() / 13.5).clamp(0.0, 1.0);
+            let target = if self.is_playing {
+                let wave = ((now_p as f32 * 9.0) + i as f32 * 0.65).sin() * 0.5 + 0.5;
+                let punch = (1.0 - center_dist * 0.45) * env_energy;
+                (0.08 + punch * (0.55 + 0.45 * wave)).clamp(0.06, 1.0)
+            } else {
+                0.06
+            };
+            *bar += (target - *bar) * bar_k;
+        }
+        if self.is_playing {
+            ctx.request_repaint();
         }
 
         let dropped: Vec<PathBuf> = ctx.input(|i| {
@@ -1460,8 +1659,180 @@ impl eframe::App for BassBoostApp {
                         )
                         .truncate(),
                     );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let arrow = if self.player_open { "▼" } else { "▲" };
+                        let player_lbl = format!("{} {}", arrow, self.t("Плеер", "Player"));
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(player_lbl).size(13.0).color(if self.player_open {
+                                        on_secondary_container
+                                    } else {
+                                        text_primary
+                                    }),
+                                )
+                                .fill(if self.player_open { secondary_container } else { well })
+                                .corner_radius(egui::CornerRadius::same(12))
+                                .min_size(egui::vec2(96.0, 38.0)),
+                            )
+                            .clicked()
+                        {
+                            self.player_open = !self.player_open;
+                            if self.player_open && self.loaded_track.is_none() {
+                                if let Some(out) = self.last_output.clone().filter(|p| p.is_file()) {
+                                    self.load_into_player(out, ctx);
+                                } else {
+                                    let raw = self.input_path.trim().trim_matches('"');
+                                    let p = PathBuf::from(raw);
+                                    if p.is_file() {
+                                        self.load_into_player(p, ctx);
+                                    }
+                                }
+                            }
+                        }
+                    });
                 });
             });
+
+        if self.player_anim > 0.01 {
+            let drawer_h = 104.0 * self.player_anim;
+            egui::TopBottomPanel::bottom("player_drawer")
+                .exact_height(drawer_h)
+                .frame(
+                    egui::Frame::new()
+                        .fill(surface)
+                        .stroke(egui::Stroke::NONE)
+                        .inner_margin(egui::Margin::symmetric(24, 10)),
+                )
+                .show(ctx, |ui| {
+                    if self.player_anim < 0.45 {
+                        return;
+                    }
+                    ui.horizontal(|ui| {
+                        // Left controls: Play/Pause + source buttons
+                        let play_icon = if self.is_playing { "❚❚" } else { "▶" };
+                        if ui
+                            .add(
+                                egui::Button::new(egui::RichText::new(play_icon).size(15.0).color(on_primary))
+                                    .fill(accent)
+                                    .corner_radius(egui::CornerRadius::same(12))
+                                    .min_size(egui::vec2(44.0, 44.0)),
+                            )
+                            .clicked()
+                        {
+                            if self.is_playing {
+                                if let Some(s) = &self.sink {
+                                    s.pause();
+                                }
+                                self.is_playing = false;
+                            } else if let Some(s) = &self.sink {
+                                s.play();
+                                self.is_playing = true;
+                            } else if self.loaded_track.is_some() {
+                                self.start_sink_for_loaded(self.play_pos);
+                            } else {
+                                let raw = self.input_path.trim().trim_matches('"');
+                                let p = PathBuf::from(raw);
+                                if p.is_file() {
+                                    self.load_into_player(p, ctx);
+                                }
+                            }
+                        }
+
+                        ui.vertical(|ui| {
+                            ui.set_width(140.0);
+                            let track_name = self
+                                .loaded_track
+                                .as_ref()
+                                .and_then(|t| t.path.file_name())
+                                .and_then(|s| s.to_str())
+                                .unwrap_or(self.t("Трек не загружен", "No track loaded"));
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(track_name).size(12.0).color(text_primary))
+                                    .truncate(),
+                            );
+                            ui.horizontal(|ui| {
+                                if ui.small_button(self.t("Ориг", "Orig")).clicked() {
+                                    let p = PathBuf::from(self.input_path.trim().trim_matches('"'));
+                                    if p.is_file() {
+                                        self.load_into_player(p, ctx);
+                                    }
+                                }
+                                if let Some(out) = self.last_output.clone().filter(|p| p.is_file()) {
+                                    if ui.small_button(self.t("Готов", "Out")).clicked() {
+                                        self.load_into_player(out, ctx);
+                                    }
+                                }
+                            });
+                            let dur = self.loaded_track.as_ref().map(|t| t.duration).unwrap_or(0.0);
+                            let cur = self.play_pos.min(dur);
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{:02}:{:02} / {:02}:{:02}",
+                                    (cur as u32) / 60,
+                                    (cur as u32) % 60,
+                                    (dur as u32) / 60,
+                                    (dur as u32) % 60
+                                ))
+                                .size(11.0)
+                                .color(text_muted),
+                            );
+                        });
+
+                        ui.add_space(12.0);
+
+                        // Center: Beat-reactive 28-bar visualizer + Seek bar
+                        let center_w = (ui.available_width() - 115.0).max(120.0);
+                        ui.vertical(|ui| {
+                            ui.set_width(center_w);
+                            let (vis_rect, _) = ui.allocate_exact_size(
+                                egui::vec2(center_w, 52.0),
+                                egui::Sense::hover(),
+                            );
+                            let vp = ui.painter_at(vis_rect);
+                            vp.rect_filled(vis_rect, egui::CornerRadius::same(12), well);
+                            let count = self.bars.len();
+                            let pad_x = 10.0_f32;
+                            let usable_w = (vis_rect.width() - pad_x * 2.0).max(20.0);
+                            let step = usable_w / count as f32;
+                            let bar_w = (step * 0.62).max(2.0);
+                            for (i, &val) in self.bars.iter().enumerate() {
+                                let h = (vis_rect.height() - 12.0) * val;
+                                let x = vis_rect.left() + pad_x + i as f32 * step;
+                                let y = vis_rect.bottom() - 6.0 - h;
+                                let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(bar_w, h));
+                                let col = if val > 0.65 { accent } else { secondary_container };
+                                vp.rect_filled(r, egui::CornerRadius::same(3), col);
+                            }
+
+                            let dur = self.loaded_track.as_ref().map(|t| t.duration).unwrap_or(1.0).max(1.0);
+                            let mut pos = self.play_pos.clamp(0.0, dur);
+                            ui.spacing_mut().slider_width = (center_w - 10.0).max(80.0);
+                            if ui.add(egui::Slider::new(&mut pos, 0.0..=dur).show_value(false)).changed() {
+                                self.start_sink_for_loaded(pos);
+                            }
+                        });
+
+                        ui.add_space(10.0);
+
+                        // Right: Player volume
+                        ui.vertical(|ui| {
+                            ui.set_width(90.0);
+                            ui.label(
+                                egui::RichText::new(format!("{} {}%", self.t("Звук", "Vol"), (self.player_vol * 100.0) as u32))
+                                    .size(11.0)
+                                    .color(text_secondary),
+                            );
+                            ui.spacing_mut().slider_width = 82.0;
+                            if ui.add(egui::Slider::new(&mut self.player_vol, 0.0..=1.0).show_value(false)).changed() {
+                                if let Some(s) = &self.sink {
+                                    s.set_volume(self.player_vol);
+                                }
+                            }
+                        });
+                    });
+                });
+        }
 
         let surface_card = egui::Color32::from_rgba_unmultiplied(surface.r(), surface.g(), surface.b(), 230);
         egui::CentralPanel::default()
@@ -2018,8 +2389,180 @@ impl eframe::App for BassBoostApp {
                                 });
                         },
                     );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let arrow = if self.player_open { "▼" } else { "▲" };
+                        let player_lbl = format!("{} {}", arrow, self.t("Плеер", "Player"));
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(player_lbl).size(13.0).color(if self.player_open {
+                                        on_secondary_container
+                                    } else {
+                                        text_primary
+                                    }),
+                                )
+                                .fill(if self.player_open { secondary_container } else { well })
+                                .corner_radius(egui::CornerRadius::same(12))
+                                .min_size(egui::vec2(96.0, 38.0)),
+                            )
+                            .clicked()
+                        {
+                            self.player_open = !self.player_open;
+                            if self.player_open && self.loaded_track.is_none() {
+                                if let Some(out) = self.last_output.clone().filter(|p| p.is_file()) {
+                                    self.load_into_player(out, ctx);
+                                } else {
+                                    let raw = self.input_path.trim().trim_matches('"');
+                                    let p = PathBuf::from(raw);
+                                    if p.is_file() {
+                                        self.load_into_player(p, ctx);
+                                    }
+                                }
+                            }
+                        }
+                    });
                 });
             });
+
+        if self.player_anim > 0.01 {
+            let drawer_h = 104.0 * self.player_anim;
+            egui::TopBottomPanel::bottom("player_drawer")
+                .exact_height(drawer_h)
+                .frame(
+                    egui::Frame::new()
+                        .fill(surface)
+                        .stroke(egui::Stroke::NONE)
+                        .inner_margin(egui::Margin::symmetric(24, 10)),
+                )
+                .show(ctx, |ui| {
+                    if self.player_anim < 0.45 {
+                        return;
+                    }
+                    ui.horizontal(|ui| {
+                        // Left controls: Play/Pause + source buttons
+                        let play_icon = if self.is_playing { "❚❚" } else { "▶" };
+                        if ui
+                            .add(
+                                egui::Button::new(egui::RichText::new(play_icon).size(15.0).color(on_primary))
+                                    .fill(accent)
+                                    .corner_radius(egui::CornerRadius::same(12))
+                                    .min_size(egui::vec2(44.0, 44.0)),
+                            )
+                            .clicked()
+                        {
+                            if self.is_playing {
+                                if let Some(s) = &self.sink {
+                                    s.pause();
+                                }
+                                self.is_playing = false;
+                            } else if let Some(s) = &self.sink {
+                                s.play();
+                                self.is_playing = true;
+                            } else if self.loaded_track.is_some() {
+                                self.start_sink_for_loaded(self.play_pos);
+                            } else {
+                                let raw = self.input_path.trim().trim_matches('"');
+                                let p = PathBuf::from(raw);
+                                if p.is_file() {
+                                    self.load_into_player(p, ctx);
+                                }
+                            }
+                        }
+
+                        ui.vertical(|ui| {
+                            ui.set_width(140.0);
+                            let track_name = self
+                                .loaded_track
+                                .as_ref()
+                                .and_then(|t| t.path.file_name())
+                                .and_then(|s| s.to_str())
+                                .unwrap_or(self.t("Трек не загружен", "No track loaded"));
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(track_name).size(12.0).color(text_primary))
+                                    .truncate(),
+                            );
+                            ui.horizontal(|ui| {
+                                if ui.small_button(self.t("Ориг", "Orig")).clicked() {
+                                    let p = PathBuf::from(self.input_path.trim().trim_matches('"'));
+                                    if p.is_file() {
+                                        self.load_into_player(p, ctx);
+                                    }
+                                }
+                                if let Some(out) = self.last_output.clone().filter(|p| p.is_file()) {
+                                    if ui.small_button(self.t("Готов", "Out")).clicked() {
+                                        self.load_into_player(out, ctx);
+                                    }
+                                }
+                            });
+                            let dur = self.loaded_track.as_ref().map(|t| t.duration).unwrap_or(0.0);
+                            let cur = self.play_pos.min(dur);
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{:02}:{:02} / {:02}:{:02}",
+                                    (cur as u32) / 60,
+                                    (cur as u32) % 60,
+                                    (dur as u32) / 60,
+                                    (dur as u32) % 60
+                                ))
+                                .size(11.0)
+                                .color(text_muted),
+                            );
+                        });
+
+                        ui.add_space(12.0);
+
+                        // Center: Beat-reactive 28-bar visualizer + Seek bar
+                        let center_w = (ui.available_width() - 115.0).max(120.0);
+                        ui.vertical(|ui| {
+                            ui.set_width(center_w);
+                            let (vis_rect, _) = ui.allocate_exact_size(
+                                egui::vec2(center_w, 52.0),
+                                egui::Sense::hover(),
+                            );
+                            let vp = ui.painter_at(vis_rect);
+                            vp.rect_filled(vis_rect, egui::CornerRadius::same(12), well);
+                            let count = self.bars.len();
+                            let pad_x = 10.0_f32;
+                            let usable_w = (vis_rect.width() - pad_x * 2.0).max(20.0);
+                            let step = usable_w / count as f32;
+                            let bar_w = (step * 0.62).max(2.0);
+                            for (i, &val) in self.bars.iter().enumerate() {
+                                let h = (vis_rect.height() - 12.0) * val;
+                                let x = vis_rect.left() + pad_x + i as f32 * step;
+                                let y = vis_rect.bottom() - 6.0 - h;
+                                let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(bar_w, h));
+                                let col = if val > 0.65 { accent } else { secondary_container };
+                                vp.rect_filled(r, egui::CornerRadius::same(3), col);
+                            }
+
+                            let dur = self.loaded_track.as_ref().map(|t| t.duration).unwrap_or(1.0).max(1.0);
+                            let mut pos = self.play_pos.clamp(0.0, dur);
+                            ui.spacing_mut().slider_width = (center_w - 10.0).max(80.0);
+                            if ui.add(egui::Slider::new(&mut pos, 0.0..=dur).show_value(false)).changed() {
+                                self.start_sink_for_loaded(pos);
+                            }
+                        });
+
+                        ui.add_space(10.0);
+
+                        // Right: Player volume
+                        ui.vertical(|ui| {
+                            ui.set_width(90.0);
+                            ui.label(
+                                egui::RichText::new(format!("{} {}%", self.t("Звук", "Vol"), (self.player_vol * 100.0) as u32))
+                                    .size(11.0)
+                                    .color(text_secondary),
+                            );
+                            ui.spacing_mut().slider_width = 82.0;
+                            if ui.add(egui::Slider::new(&mut self.player_vol, 0.0..=1.0).show_value(false)).changed() {
+                                if let Some(s) = &self.sink {
+                                    s.set_volume(self.player_vol);
+                                }
+                            }
+                        });
+                    });
+                });
+        }
 
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let painter = ctx.layer_painter(egui::LayerId::new(
