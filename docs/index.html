@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BassBoost Studio — Audio Engine for Windows</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+
+  <header class="nav-wrap">
+    <div class="container">
+      <nav class="nav-pill" aria-label="Primary">
+        <a class="brand" href="#top">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="12" cy="12" r="9"></circle>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+          </span>
+          <span>BassBoost Studio</span>
+        </a>
+        <div class="nav-actions">
+          <div class="lang-toggle" role="group" aria-label="Language">
+            <button class="lang-btn" data-lang="ru" aria-pressed="true" type="button">RU</button>
+            <button class="lang-btn" data-lang="en" aria-pressed="false" type="button">EN</button>
+          </div>
+          <a class="btn-primary btn-nav" href="https://github.com/tulyt/bassboost-studio/releases/latest" data-i18n="navDownload">Скачать .exe</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <section class="hero">
+      <div>
+        <h1 class="hero-title" data-i18n="heroTitle">Мощный бас в один клик на Windows.</h1>
+        <p class="hero-sub" data-i18n="heroSub">Нативное приложение на Rust с 24 режимами обработки, Drag &amp; Drop и сохранением в 7 форматов через FFmpeg.</p>
+        <div class="hero-cta">
+          <a class="btn-primary" href="https://github.com/tulyt/bassboost-studio/releases/latest" data-i18n="ctaDownload">Скачать для Windows</a>
+          <a class="btn-glass" href="https://github.com/tulyt/bassboost-studio" data-i18n="ctaSource">Исходники на GitHub</a>
+        </div>
+        <p class="hero-meta" data-i18n="heroMeta">Windows 10 / 11 · Rust + egui · Требует установленный FFmpeg</p>
+      </div>
+
+      <div class="glass-surface dock" aria-label="Interactive preset preview">
+        <div class="dock-top">
+          <span class="dock-title" data-i18n="dockTitle">Живой предпросмотр фильтра</span>
+          <span class="dock-badge" id="dock-format">MP3 320 kbps</span>
+        </div>
+        <div class="wave-bars" aria-hidden="true">
+          <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+          <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+          <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+          <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+          <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+        </div>
+        <div class="dock-pills" id="dock-pills">
+          <button class="dock-pill" type="button" aria-pressed="true" data-cmd="-filter_complex &quot;[0:a]asplit=2[low][high];[low]lowpass=f=140,bass=g=24:f=75:w=0.7,asoftclip=type=tanh,volume=6dB[b];[high]highpass=f=140[h];[b][h]amix=inputs=2:normalize=0&quot;">Hard No-Limit</button>
+          <button class="dock-pill" type="button" aria-pressed="false" data-cmd="-filter_complex &quot;[0:a]asplit=2[low][high];[low]lowpass=f=180,bass=g=22:f=95:w=0.8,asoftclip=type=cubic,volume=8dB[b];[high]highpass=f=180,treble=g=4:f=5000[h];[b][h]amix=inputs=2:normalize=0,alimiter=limit=0.98&quot;">Phonk / Drift</button>
+          <button class="dock-pill" type="button" aria-pressed="false" data-cmd="-af &quot;bass=g=22:f=85:w=0.7,treble=g=10:f=3000,compand=attacks=0:decays=0.05:points=-80/-80|-35/-10|-15/-1|0/0,volume=22dB,asoftclip=type=tanh:threshold=0.8:output=1.0:oversample=4&quot;">Max Loud Brickwall</button>
+          <button class="dock-pill" type="button" aria-pressed="false" data-cmd="-af &quot;asetrate=44100*0.85,aresample=44100,bass=g=10:f=70:w=0.6,aecho=0.8:0.88:60|90:0.35|0.25,alimiter=limit=0.95&quot;">Slowed + Reverb</button>
+          <button class="dock-pill" type="button" aria-pressed="false" data-cmd="-af &quot;bass=g=12:f=75:w=0.6,apulsator=hz=0.125,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95&quot;">8D Audio</button>
+        </div>
+        <div class="dock-cmd" id="dock-cmd">-filter_complex "[0:a]asplit=2[low][high];[low]lowpass=f=140,bass=g=24:f=75:w=0.7,asoftclip=type=tanh,volume=6dB[b];[high]highpass=f=140[h];[b][h]amix=inputs=2:normalize=0"</div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title" data-i18n="presetsTitle">Все 24 режима обработки</h2>
+        <p class="section-desc" data-i18n="presetsDesc">От аккуратного студийного саба до фонка, 8D и экстремального перегруза.</p>
+      </div>
+      <input class="search-bar" id="preset-search" type="search" placeholder="Поиск режима (например: phonk, slowed, саб, 8d)..." aria-label="Search presets">
+      <div class="preset-grid" id="preset-grid"></div>
+    </section>
+
+    <section class="section">
+      <div class="specs-grid">
+        <div class="glass-surface spec-card">
+          <div class="spec-value">18</div>
+          <div class="spec-label" data-i18n="spec1Title">Входных форматов</div>
+          <p class="spec-note" data-i18n="spec1Note">MP3, FLAC, WAV, OGG, M4A, AAC, OPUS, AIFF и видео MP4, MKV, WEBM.</p>
+        </div>
+        <div class="glass-surface spec-card">
+          <div class="spec-value">7</div>
+          <div class="spec-label" data-i18n="spec2Title">Форматов сохранения</div>
+          <p class="spec-note" data-i18n="spec2Note">MP3 320 kbps, FLAC, WAV 16-bit, WAV 32-bit float, OGG, M4A, OPUS.</p>
+        </div>
+        <div class="glass-surface spec-card">
+          <div class="spec-value">5.1 MB</div>
+          <div class="spec-label" data-i18n="spec3Title">Лёгкий Rust-бинарник</div>
+          <p class="spec-note" data-i18n="spec3Note">Без установки, работает из любого места, поддерживает Drag &amp; Drop.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>BassBoost Studio · MIT License</span>
+      <div class="footer-links">
+        <a href="https://github.com/tulyt/bassboost-studio">GitHub</a>
+        <a href="https://github.com/tulyt/bassboost-studio/releases/latest">Releases</a>
+      </div>
+    </footer>
+  </main>
+
+  <script>
+    const PRESETS = [
+      ["1. Clean Bass", "Сбалансированный бас без клиппинга", "Balanced bass without clipping"],
+      ["2. Fat Split-Band", "Жирный бас, чистый вокал", "Punchy bass, clean vocals"],
+      ["3. Hard No-Limit", "Жёсткий бас без лимитера", "Aggressive bass, no limiter"],
+      ["4. Sub-Bass Earthquake", "Глубокий саб 45 Гц", "Deep 45Hz sub rumble"],
+      ["5. Phonk / Drift Bass", "Насыщенный удар + яркие высокие", "Saturated punch + crisp highs"],
+      ["6. Mega V-Shape", "Жирный бас + звонкие высокие", "Heavy bass + sparkly highs"],
+      ["7. Extreme Earrape", "Максимальный перегруз без щелчков", "Maximum overload, no clicks"],
+      ["8. Max Loud Brickwall", "Экстремальная громкость в 0 dBFS", "Extreme loudness to 0 dBFS"],
+      ["9. Slowed + Reverb", "Замедление 0.85x + эхо + бас", "0.85x speed + echo + bass"],
+      ["10. Nightcore + Bass", "Ускорение 1.25x + качающий бас", "1.25x speed + punchy bass"],
+      ["11. 8D Audio + Bass", "Звук вокруг головы + реверб", "Rotating around head + reverb"],
+      ["12. Deep Demon + Bass", "Низкий голос, темп прежний", "Deep pitch, same tempo"],
+      ["13. Vaporwave Underwater", "Под водой + замедление 0.9x", "Muffled underwater + 0.9x"],
+      ["14. Concert Stadium", "Огромный зал + мощный саб", "Huge hall reverb + sub bass"],
+      ["15. Car Trunk", "Глухой бас из багажника", "Muffled bass from outside"],
+      ["16. Bitcrush Retro", "Лоу-фай 6-бит перегруз + бас", "Lo-fi 6-bit distortion + bass"],
+      ["17. Club Subwoofer", "Клубный саб 55 Гц + верх", "55Hz club sub + crisp highs"],
+      ["18. Nuclear Bass Overload", "Ядерный перегруз на низах", "Extreme low-end clipping"],
+      ["19. Radio / Walkie-Talkie", "Рация и телефонный фильтр", "Narrow radio/phone filter"],
+      ["20. Chipmunk / Helium", "Писклявый голос, темп прежний", "High pitch, same tempo"],
+      ["21. Double Speed (2x)", "Турбо-ускорение x2 + бас", "Turbo 2x speed + bass"],
+      ["22. Super Slowed (0.65x)", "Ультра-замедление + глубокое эхо", "Ultra slowed + deep reverb"],
+      ["23. Tremolo Helicopter", "Пульсирующий вертолёт + бас", "Pulsing chopper + bass"],
+      ["24. Vinyl Lo-Fi Warmth", "Тёплый винил + мягкий бас", "Warm vinyl + soft bass"]
+    ];
+
+    const I18N = {
+      ru: {
+        navDownload: "Скачать .exe",
+        heroTitle: "Мощный бас в один клик на Windows.",
+        heroSub: "Нативное приложение на Rust с 24 режимами обработки, Drag & Drop и сохранением в 7 форматов через FFmpeg.",
+        ctaDownload: "Скачать для Windows",
+        ctaSource: "Исходники на GitHub",
+        heroMeta: "Windows 10 / 11 · Rust + egui · Требует установленный FFmpeg",
+        dockTitle: "Живой предпросмотр фильтра",
+        presetsTitle: "Все 24 режима обработки",
+        presetsDesc: "От аккуратного студийного саба до фонка, 8D и экстремального перегруза.",
+        searchPlaceholder: "Поиск режима (например: phonk, slowed, саб, 8d)...",
+        spec1Title: "Входных форматов",
+        spec1Note: "MP3, FLAC, WAV, OGG, M4A, AAC, OPUS, AIFF и видео MP4, MKV, WEBM.",
+        spec2Title: "Форматов сохранения",
+        spec2Note: "MP3 320 kbps, FLAC, WAV 16-bit, WAV 32-bit float, OGG, M4A, OPUS.",
+        spec3Title: "Лёгкий Rust-бинарник",
+        spec3Note: "Без установки, работает из любого места, поддерживает Drag & Drop."
+      },
+      en: {
+        navDownload: "Download .exe",
+        heroTitle: "Heavy bass in one click on Windows.",
+        heroSub: "Native Rust app with 24 audio presets, Drag & Drop, and 7 export formats powered by FFmpeg.",
+        ctaDownload: "Download for Windows",
+        ctaSource: "Source on GitHub",
+        heroMeta: "Windows 10 / 11 · Rust + egui · Requires FFmpeg",
+        dockTitle: "Live filter preview",
+        presetsTitle: "All 24 audio presets",
+        presetsDesc: "From clean studio sub-bass to phonk, 8D audio, and extreme brickwall.",
+        searchPlaceholder: "Search presets (e.g. phonk, slowed, sub, 8d)...",
+        spec1Title: "Input formats",
+        spec1Note: "MP3, FLAC, WAV, OGG, M4A, AAC, OPUS, AIFF plus MP4, MKV, WEBM video.",
+        spec2Title: "Export formats",
+        spec2Note: "MP3 320 kbps, FLAC, WAV 16-bit, WAV 32-bit float, OGG, M4A, OPUS.",
+        spec3Title: "Compact Rust binary",
+        spec3Note: "Portable single executable with native Drag & Drop."
+      }
+    };
+
+    let currentLang = "ru";
+    const grid = document.getElementById("preset-grid");
+    const search = document.getElementById("preset-search");
+
+    function renderPresets() {
+      const q = search.value.trim().toLowerCase();
+      grid.innerHTML = "";
+      PRESETS.forEach(([title, ru, en]) => {
+        const sub = currentLang === "ru" ? ru : en;
+        const hay = (title + " " + ru + " " + en).toLowerCase();
+        if (q && !q.split(/\s+/).every(w => hay.includes(w))) return;
+        const el = document.createElement("div");
+        el.className = "preset-item";
+        el.innerHTML = `<div class="preset-name">${title}</div><div class="preset-sub">${sub}</div>`;
+        grid.appendChild(el);
+      });
+    }
+
+    function applyLang(lang) {
+      currentLang = lang;
+      document.documentElement.lang = lang;
+      document.querySelectorAll(".lang-btn").forEach(b => {
+        b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
+      });
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const key = el.dataset.i18n;
+        if (I18N[lang][key]) el.textContent = I18N[lang][key];
+      });
+      search.placeholder = I18N[lang].searchPlaceholder;
+      renderPresets();
+    }
+
+    document.querySelectorAll(".lang-btn").forEach(btn => {
+      btn.addEventListener("click", () => applyLang(btn.dataset.lang));
+    });
+
+    document.querySelectorAll(".dock-pill").forEach(pill => {
+      pill.addEventListener("click", () => {
+        document.querySelectorAll(".dock-pill").forEach(p => p.setAttribute("aria-pressed", "false"));
+        pill.setAttribute("aria-pressed", "true");
+        document.getElementById("dock-cmd").textContent = pill.dataset.cmd;
+      });
+    });
+
+    search.addEventListener("input", renderPresets);
+    renderPresets();
+  </script>
+</body>
+</html>
