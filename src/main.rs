@@ -278,26 +278,99 @@ impl OutputFormat {
     }
 }
 
+fn find_ffmpeg_in_dir(dir: &std::path::Path, depth: u8) -> Option<PathBuf> {
+    let direct = dir.join("ffmpeg.exe");
+    if direct.is_file() {
+        return Some(direct);
+    }
+    if depth == 0 {
+        return None;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return None;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_ffmpeg_in_dir(&path, depth - 1) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
 fn find_ffmpeg() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let local = dir.join("ffmpeg.exe");
-            if local.exists() {
+            if local.is_file() {
                 return Some(local);
             }
         }
     }
-    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-        let winget = PathBuf::from(local_app_data)
-            .join("Microsoft")
-            .join("WinGet")
-            .join("Links")
-            .join("ffmpeg.exe");
-        if winget.exists() {
-            return Some(winget);
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join("ffmpeg.exe");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
-    Some(PathBuf::from("ffmpeg"))
+
+    let mut candidates: Vec<PathBuf> = vec![
+        PathBuf::from(r"C:\ffmpeg\bin\ffmpeg.exe"),
+        PathBuf::from(r"C:\ffmpeg\ffmpeg.exe"),
+        PathBuf::from(r"C:\Program Files\ffmpeg\bin\ffmpeg.exe"),
+        PathBuf::from(r"C:\Program Files (x86)\ffmpeg\bin\ffmpeg.exe"),
+        PathBuf::from(r"C:\ProgramData\chocolatey\bin\ffmpeg.exe"),
+    ];
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        let base = PathBuf::from(&local_app_data).join("Microsoft").join("WinGet");
+        candidates.push(base.join("Links").join("ffmpeg.exe"));
+        let pkgs = base.join("Packages");
+        if pkgs.is_dir() {
+            if let Ok(entries) = std::fs::read_dir(&pkgs) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir()
+                        && p.file_name()
+                            .and_then(|n| n.to_str())
+                            .map(|n| n.to_ascii_lowercase().contains("ffmpeg"))
+                            .unwrap_or(false)
+                    {
+                        if let Some(found) = find_ffmpeg_in_dir(&p, 3) {
+                            return Some(found);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        let home = PathBuf::from(&profile);
+        candidates.push(home.join("scoop").join("shims").join("ffmpeg.exe"));
+        let downloads = home.join("Downloads");
+        if downloads.is_dir() {
+            if let Ok(entries) = std::fs::read_dir(&downloads) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir()
+                        && p.file_name()
+                            .and_then(|n| n.to_str())
+                            .map(|n| n.to_ascii_lowercase().contains("ffmpeg"))
+                            .unwrap_or(false)
+                    {
+                        if let Some(found) = find_ffmpeg_in_dir(&p, 2) {
+                            return Some(found);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    candidates.into_iter().find(|p| p.is_file())
 }
 
 fn scan_exe_folder() -> Vec<PathBuf> {
@@ -399,10 +472,16 @@ impl BassBoostApp {
                 .to_owned();
             return;
         }
-        let Some(ffmpeg) = self.ffmpeg.clone() else {
-            self.status = self.t("FFmpeg не найден!", "FFmpeg not found!").to_owned();
+        let Some(ffmpeg) = self.ffmpeg.clone().or_else(find_ffmpeg) else {
+            self.status = self
+                .t(
+                    "FFmpeg не найден! Нажми «Указать ffmpeg.exe» или положи его рядом с программой.",
+                    "FFmpeg not found! Click 'Locate ffmpeg.exe' or place it next to the app.",
+                )
+                .to_owned();
             return;
         };
+        self.ffmpeg = Some(ffmpeg.clone());
 
         let mode = &MODES[self.selected_mode];
         let stem = input
@@ -537,7 +616,7 @@ impl eframe::App for BassBoostApp {
                     painter.rect_stroke(
                         banner_rect,
                         egui::CornerRadius::same(6),
-                        egui::Stroke::new(1.0, egui::Color32::from_rgb(44, 51, 70)),
+                        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(44, 51, 70)),
                         egui::StrokeKind::Inside,
                     );
 
@@ -787,11 +866,31 @@ impl eframe::App for BassBoostApp {
                             .color(egui::Color32::from_rgb(245, 248, 255)),
                     )
                     .fill(egui::Color32::from_rgb(59, 118, 246))
-                    .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(40, 82, 185)))
+                    .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(40, 82, 185)))
                     .min_size(egui::vec2(180.0, 36.0)),
                 );
                 if btn.clicked() {
                     self.start_processing(ctx);
+                }
+
+                if self.ffmpeg.is_none() {
+                    if ui
+                        .add(
+                            egui::Button::new(self.t("Указать ffmpeg.exe...", "Locate ffmpeg.exe..."))
+                                .min_size(egui::vec2(140.0, 36.0)),
+                        )
+                        .clicked()
+                    {
+                        if let Some(file) = rfd::FileDialog::new()
+                            .add_filter("ffmpeg.exe", &["exe"])
+                            .pick_file()
+                        {
+                            self.ffmpeg = Some(file);
+                            self.status = self
+                                .t("FFmpeg подключён! Можно жать кнопку.", "FFmpeg connected! Ready.")
+                                .to_owned();
+                        }
+                    }
                 }
 
                 if let Some(out) = &self.last_output {
@@ -864,19 +963,19 @@ fn main() -> eframe::Result<()> {
             visuals.extreme_bg_color = well;
             visuals.faint_bg_color = card;
             visuals.selection.bg_fill = cobalt;
-            visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(138, 184, 255));
+            visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(138, 184, 255));
             visuals.widgets.noninteractive.bg_fill = card;
-            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, rule);
-            visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, ink);
+            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, rule);
+            visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, ink);
             visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(6);
             visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(33, 38, 52);
-            visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, rule);
+            visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, rule);
             visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(6);
             visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(42, 49, 68);
-            visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, cobalt);
+            visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, cobalt);
             visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(6);
             visuals.widgets.active.bg_fill = egui::Color32::from_rgb(26, 30, 42);
-            visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, cobalt);
+            visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, cobalt);
             visuals.widgets.active.corner_radius = egui::CornerRadius::same(6);
 
             cc.egui_ctx.set_visuals(visuals);
