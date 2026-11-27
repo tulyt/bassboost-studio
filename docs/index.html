@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="BassBoost Studio: native Windows audio engine written in Rust with 24 presets and 7 export formats powered by FFmpeg.">
   <title>BassBoost Studio: Audio Engine for Windows</title>
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <header class="topbar">
@@ -310,15 +310,33 @@
     setGraph(0);
     renderTable();
 
-    // Cobalt 8x16 ASCII acoustic wave field (HiDPI crisp)
+    // Cobalt 8x16 interactive ASCII acoustic wave field (HiDPI crisp + pointer lens + click shockwave)
     (function drawField() {
       const canvas = document.getElementById("ascii-field");
+      const heroBand = canvas.parentElement;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
-      const glyphs = [" ", ".", ":", "-", "=", "+", "*", "#"];
-      const colors = ["#e4ecfa", "#cddcf5", "#aec8f0", "#7ea7ea", "#4a7fe0"];
+      const glyphs = [" ", ".", ":", "-", "=", "+", "*", "#", "%", "@"];
+      const colors = ["#1f2c47", "#2c4575", "#3b66b0", "#558ef0", "#8ec0ff"];
       let t = 0;
+      let mx = -9999, my = -9999;
+      let pulse = null;
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      heroBand.addEventListener("pointermove", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        mx = e.clientX - rect.left;
+        my = e.clientY - rect.top;
+      });
+      heroBand.addEventListener("pointerleave", () => {
+        mx = -9999;
+        my = -9999;
+      });
+      heroBand.addEventListener("click", (e) => {
+        if (e.target.closest("a, button, input")) return;
+        const rect = canvas.getBoundingClientRect();
+        pulse = { x: e.clientX - rect.left, y: e.clientY - rect.top, r: 0 };
+      });
 
       function render() {
         const rect = canvas.getBoundingClientRect();
@@ -337,23 +355,46 @@
         ctx.font = '12px "JetBrains Mono", ui-monospace, monospace';
         ctx.textBaseline = "top";
 
+        if (pulse) {
+          pulse.r += 18;
+          if (pulse.r > Math.max(w, h)) pulse = null;
+        }
+
         const cw = 8, ch = 16;
         const cols = Math.ceil(w / cw);
         const rows = Math.ceil(h / ch);
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < cols; c++) {
+            const x = c * cw;
+            const y = r * ch;
             const nx = c / cols;
             const ny = r / rows;
-            // Keep left text zone very light, wave builds toward center/right
-            const textMask = nx < 0.45 ? 0.35 + nx * 0.8 : 1.0;
+            const textMask = nx < 0.45 ? 0.35 + nx * 0.75 : 1.0;
             const wave = Math.sin(nx * 10 - t) * Math.cos(ny * 5 + t * 0.35);
-            const band = Math.exp(-Math.pow((ny - 0.52 - Math.sin(nx * 4 - t * 0.5) * 0.14) / 0.24, 2));
-            const density = Math.max(0, Math.min(1, (0.45 + wave * 0.45) * band * textMask));
+            const band = Math.exp(-Math.pow((ny - 0.52 - Math.sin(nx * 4 - t * 0.5) * 0.14) / 0.25, 2));
+
+            let lens = 0;
+            if (mx > -1000) {
+              const dist = Math.hypot(x - mx, y - my);
+              if (dist < 170) {
+                lens = (1 - dist / 170) * 0.65;
+              }
+            }
+            let shock = 0;
+            if (pulse) {
+              const pdist = Math.abs(Math.hypot(x - pulse.x, y - pulse.y) - pulse.r);
+              if (pdist < 48) {
+                shock = (1 - pdist / 48) * 0.75;
+              }
+            }
+
+            const density = Math.max(0, Math.min(1, (0.42 + wave * 0.42) * band * textMask + lens + shock));
             if (density < 0.20) continue;
             const gi = Math.min(glyphs.length - 1, Math.floor(density * glyphs.length));
-            const ci = Math.min(colors.length - 1, Math.floor(density * (nx < 0.45 ? 2 : colors.length)));
+            const maxCol = (lens > 0.15 || shock > 0.15 || nx >= 0.45) ? colors.length : 3;
+            const ci = Math.min(colors.length - 1, Math.floor(density * maxCol));
             ctx.fillStyle = colors[ci];
-            ctx.fillText(glyphs[gi], c * cw, r * ch);
+            ctx.fillText(glyphs[gi], x, y);
           }
         }
       }
@@ -361,7 +402,7 @@
       render();
       window.addEventListener("resize", render);
       if (!reduced) {
-        setInterval(() => { t += 0.06; render(); }, 45);
+        setInterval(() => { t += 0.06; render(); }, 40);
       }
     })();
   </script>
