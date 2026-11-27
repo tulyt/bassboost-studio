@@ -710,13 +710,7 @@ fn find_ffmpeg() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-fn scan_exe_folder() -> Vec<PathBuf> {
-    let Ok(exe) = std::env::current_exe() else {
-        return Vec::new();
-    };
-    let Some(dir) = exe.parent() else {
-        return Vec::new();
-    };
+fn scan_folder(dir: &std::path::Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -726,6 +720,16 @@ fn scan_exe_folder() -> Vec<PathBuf> {
         .collect();
     files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
     files
+}
+
+fn scan_exe_folder() -> Vec<PathBuf> {
+    let Ok(exe) = std::env::current_exe() else {
+        return Vec::new();
+    };
+    let Some(dir) = exe.parent() else {
+        return Vec::new();
+    };
+    scan_folder(dir)
 }
 
 fn settings_file_path() -> Option<PathBuf> {
@@ -940,7 +944,19 @@ impl BassBoostApp {
     }
 
     fn refresh_folder(&mut self) {
-        self.folder_tracks = scan_exe_folder();
+        let raw = self.input_path.trim().trim_matches('"');
+        let p = PathBuf::from(raw);
+        if !raw.is_empty() && p.is_dir() {
+            self.folder_tracks = scan_folder(&p);
+        } else if !raw.is_empty() && p.is_file() {
+            if let Some(parent) = p.parent() {
+                self.folder_tracks = scan_folder(parent);
+            } else {
+                self.folder_tracks = scan_exe_folder();
+            }
+        } else {
+            self.folder_tracks = scan_exe_folder();
+        }
         self.selected_folder_idx = None;
     }
 
@@ -1253,6 +1269,7 @@ impl eframe::App for BassBoostApp {
         if let Some(first) = dropped.first() {
             if first.is_dir() || is_supported_audio(first) {
                 self.input_path = first.display().to_string();
+                self.refresh_folder();
                 self.status = format!(
                     "{}: {}",
                     self.t("Выбран", "Selected"),
@@ -1606,10 +1623,12 @@ impl eframe::App for BassBoostApp {
                                             if ui.add(egui::Button::new(folder_lbl).min_size(egui::vec2(54.0, 30.0))).clicked() {
                                                 if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                                                     self.input_path = folder.display().to_string();
+                                                    self.refresh_folder();
                                                     self.status = format!(
-                                                        "{}: {}",
+                                                        "{}: {} ({})",
                                                         self.t("Папка", "Folder"),
-                                                        folder.file_name().and_then(|s| s.to_str()).unwrap_or("")
+                                                        folder.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+                                                        self.folder_tracks.len()
                                                     );
                                                 }
                                             }
@@ -1619,6 +1638,7 @@ impl eframe::App for BassBoostApp {
                                                     .pick_file()
                                                 {
                                                     self.input_path = file.display().to_string();
+                                                    self.refresh_folder();
                                                     self.status = format!(
                                                         "{}: {}",
                                                         self.t("Выбран", "Selected"),
