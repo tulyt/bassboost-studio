@@ -964,7 +964,7 @@ impl BassBoostApp {
             );
             return;
         }
-        if !is_supported_audio(&input) {
+        if !input.is_dir() && !is_supported_audio(&input) {
             self.status = self
                 .t(
                     "Неподдерживаемый формат файла",
@@ -973,6 +973,32 @@ impl BassBoostApp {
                 .to_owned();
             return;
         }
+        let batch_files: Vec<(PathBuf, PathBuf)> = if input.is_dir() {
+            let out_dir = input.join("bassboosted");
+            let mut list: Vec<(PathBuf, PathBuf)> = std::fs::read_dir(&input)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| is_supported_audio(p))
+                .map(|p| {
+                    let s = p.file_stem().and_then(|x| x.to_str()).unwrap_or("output");
+                    let out = out_dir.join(format!("{s}.{}", self.format.ext()));
+                    (p, out)
+                })
+                .collect();
+            list.sort_by(|a, b| a.0.cmp(&b.0));
+            if list.is_empty() {
+                self.status = self
+                    .t("В папке нет аудиофайлов", "No audio files in folder")
+                    .to_owned();
+                return;
+            }
+            let _ = std::fs::create_dir_all(&out_dir);
+            list
+        } else {
+            Vec::new()
+        };
         let Some(ffmpeg) = self.ffmpeg.clone().or_else(find_ffmpeg) else {
             self.status = self
                 .t(
@@ -1015,7 +1041,8 @@ impl BassBoostApp {
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("output");
-        let output = input.with_file_name(format!("{}{}.{}", stem, combined_suffix, self.format.ext()));
+        let ext_str = self.format.ext();
+        let output = input.with_file_name(format!("{}{}.{}", stem, combined_suffix, ext_str));
         let codec_args: Vec<String> = self
             .format
             .codec_args()
@@ -1029,136 +1056,165 @@ impl BassBoostApp {
         self.last_output = None;
         self.status = self.t("Обработка...", "Processing...").to_owned();
 
+        let is_batch = !batch_files.is_empty();
+        let jobs: Vec<(PathBuf, PathBuf)> = if is_batch {
+            batch_files
+                .into_iter()
+                .map(|(src, out_base)| {
+                    let s = src.file_stem().and_then(|x| x.to_str()).unwrap_or("output");
+                    let out = out_base.with_file_name(format!("{}{}.{}", s, combined_suffix, ext_str));
+                    (src, out)
+                })
+                .collect()
+        } else {
+            vec![(input.clone(), output.clone())]
+        };
+        let final_target = if is_batch {
+            input.join("bassboosted")
+        } else {
+            output.clone()
+        };
+
         let ctx_clone = ctx.clone();
         thread::spawn(move || {
-            let mut stages: Vec<String> = Vec::with_capacity(ordered.len());
-            let total = ordered.len();
-            for (stage_i, &mode_idx) in ordered.iter().enumerate() {
-                let mode = &MODES[mode_idx];
-                let in_label = if stage_i == 0 {
-                    "[0:a]".to_owned()
-                } else {
-                    format!("[s{}]", stage_i - 1)
-                };
-                let out_label = if stage_i + 1 == total {
-                    String::new()
-                } else {
-                    format!("[s{stage_i}]")
-                };
+            let total_jobs = jobs.len();
+            for (job_i, (job_in, job_out)) in jobs.into_iter().enumerate() {
+                let mut stages: Vec<String> = Vec::with_capacity(ordered.len());
+                let total = ordered.len();
+                for (stage_i, &mode_idx) in ordered.iter().enumerate() {
+                    let mode = &MODES[mode_idx];
+                    let in_label = if stage_i == 0 {
+                        "[0:a]".to_owned()
+                    } else {
+                        format!("[s{}]", stage_i - 1)
+                    };
+                    let out_label = if stage_i + 1 == total {
+                        String::new()
+                    } else {
+                        format!("[s{stage_i}]")
+                    };
 
-                let (is_complex, raw_expr) = if mode.suffix == "_8d_bass" {
-                    if !drawn_8d.is_empty() {
-                        (true, build_drawn_8d_filter(&drawn_8d, speed_8d))
-                    } else {
-                        (false, pan_8d.build_filter(speed_8d))
-                    }
-                } else if mode.filter_expr == "DYNAMIC_SLOW_TO_FAST" || mode.filter_expr == "DYNAMIC_FAST_TO_SLOW" {
-                    let dur = probe_duration(&ffmpeg, &input);
-                    let slow_first = mode.filter_expr == "DYNAMIC_SLOW_TO_FAST";
-                    if tempo_switches <= 1 && slow_first {
-                        let t1 = dur / 3.0;
-                        let t2 = (dur * 2.0) / 3.0;
-                        (
-                            true,
-                            format!(
-                                "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=3[ts0][ts1][ts2];[ts0]atrim=0:{t1:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.78,aresample=44100[ta0];[ts1]atrim={t1:.2}:{t2:.2},asetpts=PTS-STARTPTS[ta1];[ts2]atrim={t2:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.35,aresample=44100[ta2];[ta0][ta1][ta2]concat=n=3:v=0:a=1,bass=g=14:f=75:w=0.6,alimiter=limit=0.95"
-                            ),
-                        )
-                    } else {
-                        let n = (tempo_switches as usize + 1).clamp(2, 9);
-                        let split_labels: String = (0..n).map(|k| format!("[ts{k}]")).collect();
-                        let mut segs = Vec::with_capacity(n);
-                        let mut concat_in = String::new();
-                        for k in 0..n {
-                            let t_start = (dur * k as f64) / n as f64;
-                            let t_end = (dur * (k + 1) as f64) / n as f64;
-                            let is_slow = if slow_first { k % 2 == 0 } else { k % 2 == 1 };
-                            let rate = if is_slow { 0.78 } else { 1.32 };
-                            let trim = if k + 1 == n {
-                                format!("atrim={t_start:.2}")
-                            } else {
-                                format!("atrim={t_start:.2}:{t_end:.2}")
-                            };
-                            segs.push(format!(
-                                "[ts{k}]{trim},asetpts=PTS-STARTPTS,asetrate=44100*{rate},aresample=44100[ta{k}]"
-                            ));
-                            concat_in.push_str(&format!("[ta{k}]"));
+                    let (is_complex, raw_expr) = if mode.suffix == "_8d_bass" {
+                        if !drawn_8d.is_empty() {
+                            (true, build_drawn_8d_filter(&drawn_8d, speed_8d))
+                        } else {
+                            (false, pan_8d.build_filter(speed_8d))
                         }
-                        let bass_g = if slow_first { 14 } else { 18 };
-                        (
-                            true,
-                            format!(
-                                "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit={n}{split_labels};{};{concat_in}concat=n={n}:v=0:a=1,bass=g={bass_g}:f=72:w=0.6,alimiter=limit=0.95",
-                                segs.join(";")
-                            ),
-                        )
-                    }
-                } else {
-                    (mode.filter_flag == "-filter_complex", mode.filter_expr.to_owned())
-                };
-
-                if is_complex {
-                    let mut expr = raw_expr.replace("[0:a]", &in_label);
-                    for pad in ["low", "high", "b", "h", "l", "r", "lo", "ro", "a0", "a1", "a2"] {
-                        expr = expr.replace(&format!("[{pad}]"), &format!("[{pad}_{stage_i}]"));
-                    }
-                    stages.push(format!("{expr}{out_label}"));
-                } else {
-                    stages.push(format!("{in_label}{raw_expr}{out_label}"));
-                }
-            }
-
-            let mut post_filters: Vec<String> = Vec::new();
-            if extra_bass_db.abs() > 0.2 {
-                post_filters.push(format!("bass=g={extra_bass_db:.1}:f=75:w=0.6"));
-            }
-            if volume_db.abs() > 0.2 {
-                post_filters.push(format!("volume={volume_db:.1}dB"));
-            }
-            if !post_filters.is_empty() {
-                let last_idx = stages.len() - 1;
-                stages[last_idx] = format!("{},{}", stages[last_idx], post_filters.join(","));
-            }
-
-            let filter_flag = "-filter_complex".to_owned();
-            let filter_expr = stages.join(";");
-
-            let mut cmd = Command::new(&ffmpeg);
-            #[cfg(target_os = "windows")]
-            cmd.creation_flags(0x08000000);
-
-            cmd.arg("-y")
-                .arg("-i")
-                .arg(&input)
-                .arg(&filter_flag)
-                .arg(&filter_expr);
-            for arg in codec_args {
-                cmd.arg(arg);
-            }
-            cmd.arg(&output);
-
-            let res = match cmd.output() {
-                Ok(out) if out.status.success() => Ok(output),
-                Ok(out) => {
-                    let err = String::from_utf8_lossy(&out.stderr);
-                    let tail = err
-                        .lines()
-                        .rev()
-                        .take(4)
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .rev()
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    Err(if tail.is_empty() {
-                        "FFmpeg error".to_owned()
+                    } else if mode.filter_expr == "DYNAMIC_SLOW_TO_FAST" || mode.filter_expr == "DYNAMIC_FAST_TO_SLOW" {
+                        let dur = probe_duration(&ffmpeg, &job_in);
+                        let slow_first = mode.filter_expr == "DYNAMIC_SLOW_TO_FAST";
+                        if tempo_switches <= 1 && slow_first {
+                            let t1 = dur / 3.0;
+                            let t2 = (dur * 2.0) / 3.0;
+                            (
+                                true,
+                                format!(
+                                    "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=3[ts0][ts1][ts2];[ts0]atrim=0:{t1:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.78,aresample=44100[ta0];[ts1]atrim={t1:.2}:{t2:.2},asetpts=PTS-STARTPTS[ta1];[ts2]atrim={t2:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.35,aresample=44100[ta2];[ta0][ta1][ta2]concat=n=3:v=0:a=1,bass=g=14:f=75:w=0.6,alimiter=limit=0.95"
+                                ),
+                            )
+                        } else {
+                            let n = (tempo_switches as usize + 1).clamp(2, 9);
+                            let split_labels: String = (0..n).map(|k| format!("[ts{k}]")).collect();
+                            let mut segs = Vec::with_capacity(n);
+                            let mut concat_in = String::new();
+                            for k in 0..n {
+                                let t_start = (dur * k as f64) / n as f64;
+                                let t_end = (dur * (k + 1) as f64) / n as f64;
+                                let is_slow = if slow_first { k % 2 == 0 } else { k % 2 == 1 };
+                                let rate = if is_slow { 0.78 } else { 1.32 };
+                                let trim = if k + 1 == n {
+                                    format!("atrim={t_start:.2}")
+                                } else {
+                                    format!("atrim={t_start:.2}:{t_end:.2}")
+                                };
+                                segs.push(format!(
+                                    "[ts{k}]{trim},asetpts=PTS-STARTPTS,asetrate=44100*{rate},aresample=44100[ta{k}]"
+                                ));
+                                concat_in.push_str(&format!("[ta{k}]"));
+                            }
+                            let bass_g = if slow_first { 14 } else { 18 };
+                            (
+                                true,
+                                format!(
+                                    "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit={n}{split_labels};{};{concat_in}concat=n={n}:v=0:a=1,bass=g={bass_g}:f=72:w=0.6,alimiter=limit=0.95",
+                                    segs.join(";")
+                                ),
+                            )
+                        }
                     } else {
-                        tail
-                    })
+                        (mode.filter_flag == "-filter_complex", mode.filter_expr.to_owned())
+                    };
+
+                    if is_complex {
+                        let mut expr = raw_expr.replace("[0:a]", &in_label);
+                        for pad in ["low", "high", "b", "h", "l", "r", "lo", "ro", "a0", "a1", "a2"] {
+                            expr = expr.replace(&format!("[{pad}]"), &format!("[{pad}_{stage_i}]"));
+                        }
+                        stages.push(format!("{expr}{out_label}"));
+                    } else {
+                        stages.push(format!("{in_label}{raw_expr}{out_label}"));
+                    }
                 }
-                Err(e) => Err(format!("Failed to launch ffmpeg: {e}")),
-            };
-            let _ = tx.send(res);
+
+                let mut post_filters: Vec<String> = Vec::new();
+                if extra_bass_db.abs() > 0.2 {
+                    post_filters.push(format!("bass=g={extra_bass_db:.1}:f=75:w=0.6"));
+                }
+                if volume_db.abs() > 0.2 {
+                    post_filters.push(format!("volume={volume_db:.1}dB"));
+                }
+                if !post_filters.is_empty() {
+                    let last_idx = stages.len() - 1;
+                    stages[last_idx] = format!("{},{}", stages[last_idx], post_filters.join(","));
+                }
+
+                let filter_flag = "-filter_complex".to_owned();
+                let filter_expr = stages.join(";");
+
+                let mut cmd = Command::new(&ffmpeg);
+                #[cfg(target_os = "windows")]
+                cmd.creation_flags(0x08000000);
+
+                cmd.arg("-y")
+                    .arg("-i")
+                    .arg(&job_in)
+                    .arg(&filter_flag)
+                    .arg(&filter_expr);
+                for arg in &codec_args {
+                    cmd.arg(arg);
+                }
+                cmd.arg(&job_out);
+
+                match cmd.output() {
+                    Ok(out) if out.status.success() => {}
+                    Ok(out) => {
+                        let err = String::from_utf8_lossy(&out.stderr);
+                        let tail = err
+                            .lines()
+                            .rev()
+                            .take(4)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .rev()
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        let msg = if tail.is_empty() {
+                            format!("FFmpeg error ({}/{})", job_i + 1, total_jobs)
+                        } else {
+                            tail
+                        };
+                        let _ = tx.send(Err(msg));
+                        ctx_clone.request_repaint();
+                        return;
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Err(format!("Failed to launch ffmpeg: {e}")));
+                        ctx_clone.request_repaint();
+                        return;
+                    }
+                }
+            }
+            let _ = tx.send(Ok(final_target));
             ctx_clone.request_repaint();
         });
     }
@@ -1195,7 +1251,7 @@ impl eframe::App for BassBoostApp {
                 .collect()
         });
         if let Some(first) = dropped.first() {
-            if is_supported_audio(first) {
+            if first.is_dir() || is_supported_audio(first) {
                 self.input_path = first.display().to_string();
                 self.status = format!(
                     "{}: {}",
@@ -1542,11 +1598,22 @@ impl eframe::App for BassBoostApp {
                                     ui.label(egui::RichText::new(self.t("Источник", "Source")).size(13.0).color(text_secondary));
                                     ui.add_space(8.0);
 
-                                    let hint = self.t("Путь к файлу", "File path");
-                                    let browse_lbl = self.t("Обзор", "Browse");
+                                    let hint = self.t("Путь к файлу или папке", "File or folder path");
+                                    let browse_lbl = self.t("Файл", "File");
+                                    let folder_lbl = self.t("Папка", "Folder");
                                     ui.horizontal(|ui| {
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            if ui.add(egui::Button::new(browse_lbl).min_size(egui::vec2(68.0, 30.0))).clicked() {
+                                            if ui.add(egui::Button::new(folder_lbl).min_size(egui::vec2(54.0, 30.0))).clicked() {
+                                                if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                                                    self.input_path = folder.display().to_string();
+                                                    self.status = format!(
+                                                        "{}: {}",
+                                                        self.t("Папка", "Folder"),
+                                                        folder.file_name().and_then(|s| s.to_str()).unwrap_or("")
+                                                    );
+                                                }
+                                            }
+                                            if ui.add(egui::Button::new(browse_lbl).min_size(egui::vec2(54.0, 30.0))).clicked() {
                                                 if let Some(file) = rfd::FileDialog::new()
                                                     .add_filter("Audio / Video", AUDIO_EXTS)
                                                     .pick_file()
