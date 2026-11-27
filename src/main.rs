@@ -1119,44 +1119,33 @@ impl BassBoostApp {
                     } else if mode.filter_expr == "DYNAMIC_SLOW_TO_FAST" || mode.filter_expr == "DYNAMIC_FAST_TO_SLOW" {
                         let dur = probe_duration(&ffmpeg, &job_in);
                         let slow_first = mode.filter_expr == "DYNAMIC_SLOW_TO_FAST";
-                        if tempo_switches <= 1 && slow_first {
-                            let t1 = dur / 3.0;
-                            let t2 = (dur * 2.0) / 3.0;
-                            (
-                                true,
-                                format!(
-                                    "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=3[ts0][ts1][ts2];[ts0]atrim=0:{t1:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.78,aresample=44100[ta0];[ts1]atrim={t1:.2}:{t2:.2},asetpts=PTS-STARTPTS[ta1];[ts2]atrim={t2:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.35,aresample=44100[ta2];[ta0][ta1][ta2]concat=n=3:v=0:a=1,bass=g=14:f=75:w=0.6,alimiter=limit=0.95"
-                                ),
-                            )
-                        } else {
-                            let n = (tempo_switches as usize + 1).clamp(2, 9);
-                            let split_labels: String = (0..n).map(|k| format!("[ts{k}]")).collect();
-                            let mut segs = Vec::with_capacity(n);
-                            let mut concat_in = String::new();
-                            for k in 0..n {
-                                let t_start = (dur * k as f64) / n as f64;
-                                let t_end = (dur * (k + 1) as f64) / n as f64;
-                                let is_slow = if slow_first { k % 2 == 0 } else { k % 2 == 1 };
-                                let rate = if is_slow { 0.78 } else { 1.32 };
-                                let trim = if k + 1 == n {
-                                    format!("atrim={t_start:.2}")
-                                } else {
-                                    format!("atrim={t_start:.2}:{t_end:.2}")
-                                };
-                                segs.push(format!(
-                                    "[ts{k}]{trim},asetpts=PTS-STARTPTS,asetrate=44100*{rate},aresample=44100[ta{k}]"
-                                ));
-                                concat_in.push_str(&format!("[ta{k}]"));
-                            }
-                            let bass_g = if slow_first { 14 } else { 18 };
-                            (
-                                true,
-                                format!(
-                                    "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit={n}{split_labels};{};{concat_in}concat=n={n}:v=0:a=1,bass=g={bass_g}:f=72:w=0.6,alimiter=limit=0.95",
-                                    segs.join(";")
-                                ),
-                            )
+                        let n = (tempo_switches as usize + 1).clamp(2, 9);
+                        let split_labels: String = (0..n).map(|k| format!("[ts{k}]")).collect();
+                        let mut segs = Vec::with_capacity(n);
+                        let mut concat_in = String::new();
+                        for k in 0..n {
+                            let t_start = (dur * k as f64) / n as f64;
+                            let t_end = (dur * (k + 1) as f64) / n as f64;
+                            let is_slow = if slow_first { k % 2 == 0 } else { k % 2 == 1 };
+                            let rate = if is_slow { 0.72 } else { 1.38 };
+                            let trim = if k + 1 == n {
+                                format!("atrim={t_start:.2}")
+                            } else {
+                                format!("atrim={t_start:.2}:{t_end:.2}")
+                            };
+                            segs.push(format!(
+                                "[ts{k}]{trim},asetpts=PTS-STARTPTS,asetrate=44100*{rate},aresample=44100[ta{k}]"
+                            ));
+                            concat_in.push_str(&format!("[ta{k}]"));
                         }
+                        let bass_g = if slow_first { 14 } else { 18 };
+                        (
+                            true,
+                            format!(
+                                "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit={n}{split_labels};{};{concat_in}concat=n={n}:v=0:a=1,bass=g={bass_g}:f=72:w=0.6,alimiter=limit=0.95",
+                                segs.join(";")
+                            ),
+                        )
                     } else {
                         (mode.filter_flag == "-filter_complex", mode.filter_expr.to_owned())
                     };
