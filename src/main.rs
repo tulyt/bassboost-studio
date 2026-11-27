@@ -221,15 +221,47 @@ const MODES: &[Mode] = &[
 enum OutputFormat {
     Mp3,
     Flac,
-    Wav,
+    Wav16,
+    Wav32f,
+    Ogg,
+    M4a,
+    Opus,
 }
 
 impl OutputFormat {
+    const ALL: &[Self] = &[
+        Self::Mp3,
+        Self::Flac,
+        Self::Wav16,
+        Self::Wav32f,
+        Self::Ogg,
+        Self::M4a,
+        Self::Opus,
+    ];
+
     fn ext(self) -> &'static str {
         match self {
             Self::Mp3 => "mp3",
             Self::Flac => "flac",
-            Self::Wav => "wav",
+            Self::Wav16 | Self::Wav32f => "wav",
+            Self::Ogg => "ogg",
+            Self::M4a => "m4a",
+            Self::Opus => "opus",
+        }
+    }
+
+    fn label(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (Self::Mp3, _) => "MP3 (320 kbps)",
+            (Self::Flac, Lang::Ru) => "FLAC (без потерь)",
+            (Self::Flac, Lang::En) => "FLAC (lossless)",
+            (Self::Wav16, Lang::Ru) => "WAV (16-bit, без сжатия)",
+            (Self::Wav16, Lang::En) => "WAV (16-bit PCM)",
+            (Self::Wav32f, Lang::Ru) => "WAV (32-bit float, без потолка)",
+            (Self::Wav32f, Lang::En) => "WAV (32-bit float)",
+            (Self::Ogg, _) => "OGG (Vorbis)",
+            (Self::M4a, _) => "M4A (AAC 256 kbps)",
+            (Self::Opus, _) => "OPUS (192 kbps)",
         }
     }
 
@@ -237,7 +269,11 @@ impl OutputFormat {
         match self {
             Self::Mp3 => &["-b:a", "320k"],
             Self::Flac => &["-c:a", "flac"],
-            Self::Wav => &["-c:a", "pcm_s16le"],
+            Self::Wav16 => &["-c:a", "pcm_s16le"],
+            Self::Wav32f => &["-c:a", "pcm_f32le"],
+            Self::Ogg => &["-c:a", "libvorbis", "-q:a", "6"],
+            Self::M4a => &["-c:a", "aac", "-b:a", "256k"],
+            Self::Opus => &["-c:a", "libopus", "-b:a", "192k"],
         }
     }
 }
@@ -644,13 +680,15 @@ impl eframe::App for BassBoostApp {
             // Format
             ui.group(|ui| {
                 ui.label(egui::RichText::new(self.t("3. Формат файла", "3. Output format")).strong());
-                let flac_lbl = self.t("FLAC (без потерь)", "FLAC (lossless)");
-                let wav_lbl = self.t("WAV (без сжатия)", "WAV (uncompressed)");
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.format, OutputFormat::Mp3, "MP3 (320 kbps)");
-                    ui.radio_value(&mut self.format, OutputFormat::Flac, flac_lbl);
-                    ui.radio_value(&mut self.format, OutputFormat::Wav, wav_lbl);
-                });
+                let current_fmt_label = self.format.label(self.lang);
+                egui::ComboBox::from_id_salt("output_format")
+                    .selected_text(current_fmt_label)
+                    .width(280.0)
+                    .show_ui(ui, |ui| {
+                        for &fmt in OutputFormat::ALL {
+                            ui.selectable_value(&mut self.format, fmt, fmt.label(self.lang));
+                        }
+                    });
             });
 
             ui.add_space(10.0);
