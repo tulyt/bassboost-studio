@@ -1,12 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use eframe::egui;
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -817,6 +820,135 @@ fn compute_beat_envelope(ffmpeg: Option<&std::path::Path>, path: &PathBuf) -> (V
     (env, duration)
 }
 
+fn process_audio_chunk(
+    samples: &[f32],
+    channels: usize,
+    lp: &mut f32,
+    smooth_b: &mut f32,
+    smooth_h: &mut f32,
+    b_clone: &AtomicU32,
+    h_clone: &AtomicU32,
+) {
+    if samples.is_empty() {
+        return;
+    }
+    let mut sum_b = 0.0_f32;
+    let mut sum_h = 0.0_f32;
+    let mut frames = 0usize;
+    for frame in samples.chunks(channels) {
+        let mono: f32 = frame.iter().copied().sum::<f32>() / frame.len() as f32;
+        *lp += 0.07 * (mono - *lp);
+        let hi = mono - *lp;
+        sum_b += *lp * *lp;
+        sum_h += hi * hi;
+        frames += 1;
+    }
+    if frames > 0 {
+        let rms_b = ((sum_b / frames as f32).sqrt() * 5.2).clamp(0.0, 1.0);
+        let rms_h = ((sum_h / frames as f32).sqrt() * 6.0).clamp(0.0, 1.0);
+        *smooth_b = if rms_b > *smooth_b {
+            *smooth_b * 0.3 + rms_b * 0.7
+        } else {
+            *smooth_b * 0.82 + rms_b * 0.18
+        };
+        *smooth_h = if rms_h > *smooth_h {
+            *smooth_h * 0.35 + rms_h * 0.65
+        } else {
+            *smooth_h * 0.80 + rms_h * 0.20
+        };
+        b_clone.store(smooth_b.to_bits(), Ordering::Relaxed);
+        h_clone.store(smooth_h.to_bits(), Ordering::Relaxed);
+    }
+}
+
+struct SystemAudioTap {
+    bass_bits: Arc<AtomicU32>,
+    high_bits: Arc<AtomicU32>,
+    stop: Arc<AtomicBool>,
+}
+
+impl SystemAudioTap {
+    fn start() -> Option<Self> {
+        let host = cpal::default_host();
+        let device = host.default_output_device()?;
+        let config = device.default_output_config().ok()?;
+        let fmt = config.sample_format();
+        let channels = config.channels().max(1) as usize;
+        let stream_cfg: cpal::StreamConfig = config.into();
+
+        let bass_bits = Arc::new(AtomicU32::new(0.0_f32.to_bits()));
+        let high_bits = Arc::new(AtomicU32::new(0.0_f32.to_bits()));
+        let stop = Arc::new(AtomicBool::new(false));
+
+        let b_clone = Arc::clone(&bass_bits);
+        let h_clone = Arc::clone(&high_bits);
+        let s_clone = Arc::clone(&stop);
+
+        thread::spawn(move || {
+            let mut lp = 0.0_f32;
+            let mut smooth_b = 0.0_f32;
+            let mut smooth_h = 0.0_f32;
+            let err_fn = |_err| {};
+            let stream = match fmt {
+                cpal::SampleFormat::F32 => device.build_input_stream(
+                    &stream_cfg,
+                    move |data: &[f32], _| {
+                        process_audio_chunk(data, channels, &mut lp, &mut smooth_b, &mut smooth_h, &b_clone, &h_clone);
+                    },
+                    err_fn,
+                    None,
+                ),
+                cpal::SampleFormat::I16 => device.build_input_stream(
+                    &stream_cfg,
+                    move |data: &[i16], _| {
+                        let tmp: Vec<f32> = data.iter().map(|&v| v as f32 / 32768.0).collect();
+                        process_audio_chunk(&tmp, channels, &mut lp, &mut smooth_b, &mut smooth_h, &b_clone, &h_clone);
+                    },
+                    err_fn,
+                    None,
+                ),
+                cpal::SampleFormat::U16 => device.build_input_stream(
+                    &stream_cfg,
+                    move |data: &[u16], _| {
+                        let tmp: Vec<f32> = data.iter().map(|&v| (v as f32 - 32768.0) / 32768.0).collect();
+                        process_audio_chunk(&tmp, channels, &mut lp, &mut smooth_b, &mut smooth_h, &b_clone, &h_clone);
+                    },
+                    err_fn,
+                    None,
+                ),
+                _ => return,
+            };
+
+            if let Ok(stream) = stream {
+                if stream.play().is_ok() {
+                    while !s_clone.load(Ordering::Relaxed) {
+                        thread::sleep(Duration::from_millis(80));
+                    }
+                }
+            }
+        });
+
+        Some(Self {
+            bass_bits,
+            high_bits,
+            stop,
+        })
+    }
+
+    fn levels(&self) -> (f32, f32) {
+        (
+            f32::from_bits(self.bass_bits.load(Ordering::Relaxed)),
+            f32::from_bits(self.high_bits.load(Ordering::Relaxed)),
+        )
+    }
+}
+
+impl Drop for SystemAudioTap {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 struct BassBoostApp {
     lang: Lang,
     theme: Md3Theme,
@@ -856,6 +988,7 @@ struct BassBoostApp {
     play_pos: f32,
     player_vol: f32,
     bars: [f32; 28],
+    sys_tap: Option<SystemAudioTap>,
 }
 
 impl BassBoostApp {
@@ -906,6 +1039,7 @@ impl BassBoostApp {
             play_pos: 0.0,
             player_vol: 0.85,
             bars: [0.08; 28],
+            sys_tap: None,
         };
         app.load_settings();
         app
@@ -1416,7 +1550,22 @@ impl eframe::App for BassBoostApp {
             ctx.request_repaint();
         }
 
-        // Update 28 beat-reactive visualizer bars
+        if self.player_open && !self.is_playing {
+            if self.sys_tap.is_none() {
+                self.sys_tap = SystemAudioTap::start();
+            }
+        } else if self.sys_tap.is_some() {
+            self.sys_tap = None;
+        }
+
+        let (sys_bass, sys_high) = if self.player_open && !self.is_playing {
+            self.sys_tap.as_ref().map(|t| t.levels()).unwrap_or((0.0, 0.0))
+        } else {
+            (0.0, 0.0)
+        };
+        let sys_active = self.player_open && !self.is_playing && (sys_bass > 0.015 || sys_high > 0.015);
+
+        // Update 28 beat-reactive visualizer bars (embedded playback or live PC audio)
         let env_energy = if self.is_playing {
             if let Some(track) = &self.loaded_track {
                 if !track.envelope.is_empty() {
@@ -1428,22 +1577,29 @@ impl eframe::App for BassBoostApp {
             } else {
                 0.0
             }
+        } else if sys_active {
+            (sys_bass * 0.72 + sys_high * 0.48).clamp(0.0, 1.0)
         } else {
             0.0
         };
         let bar_k = 1.0 - (-dt_p * 18.0).exp();
         for (i, bar) in self.bars.iter_mut().enumerate() {
             let center_dist = ((i as f32 - 13.5).abs() / 13.5).clamp(0.0, 1.0);
-            let target = if self.is_playing {
+            let target = if self.is_playing || sys_active {
                 let wave = ((now_p as f32 * 9.0) + i as f32 * 0.65).sin() * 0.5 + 0.5;
-                let punch = (1.0 - center_dist * 0.45) * env_energy;
+                let band = if sys_active {
+                    if i % 2 == 0 { sys_bass } else { sys_high * 0.85 + sys_bass * 0.35 }
+                } else {
+                    env_energy
+                };
+                let punch = (1.0 - center_dist * 0.35) * band;
                 (0.08 + punch * (0.55 + 0.45 * wave)).clamp(0.06, 1.0)
             } else {
                 0.06
             };
             *bar += (target - *bar) * bar_k;
         }
-        if self.is_playing {
+        if self.is_playing || self.player_open {
             ctx.request_repaint();
         }
 
@@ -1514,28 +1670,35 @@ impl eframe::App for BassBoostApp {
             )
             .show(ctx, |ui| {
                 ui.centered_and_justified(|ui| {
-                    let arrow = if self.player_open { "▼" } else { "▲" };
                     let tip = if self.player_open {
                         self.t("Скрыть плеер", "Hide player")
                     } else {
                         self.t("Открыть плеер", "Open player")
                     };
-                    if ui
+                    let btn_resp = ui
                         .add(
-                            egui::Button::new(
-                                egui::RichText::new(arrow).size(11.0).color(if self.player_open {
-                                    on_secondary_container
-                                } else {
-                                    text_secondary
-                                }),
-                            )
-                            .fill(if self.player_open { secondary_container } else { well })
-                            .corner_radius(egui::CornerRadius::same(9))
-                            .min_size(egui::vec2(48.0, 16.0)),
+                            egui::Button::new("")
+                                .fill(if self.player_open { secondary_container } else { well })
+                                .corner_radius(egui::CornerRadius::same(9))
+                                .min_size(egui::vec2(48.0, 16.0)),
                         )
-                        .on_hover_text(tip)
-                        .clicked()
-                    {
+                        .on_hover_text(tip);
+                    let c = btn_resp.rect.center();
+                    let arrow_col = if self.player_open {
+                        on_secondary_container
+                    } else {
+                        text_secondary
+                    };
+                    let dy = if self.player_open { 2.5_f32 } else { -2.5_f32 };
+                    ui.painter().line_segment(
+                        [egui::pos2(c.x - 5.5, c.y - dy), egui::pos2(c.x, c.y + dy)],
+                        egui::Stroke::new(2.0_f32, arrow_col),
+                    );
+                    ui.painter().line_segment(
+                        [egui::pos2(c.x, c.y + dy), egui::pos2(c.x + 5.5, c.y - dy)],
+                        egui::Stroke::new(2.0_f32, arrow_col),
+                    );
+                    if btn_resp.clicked() {
                         self.player_open = !self.player_open;
                         if self.player_open && self.loaded_track.is_none() {
                             if let Some(out) = self.last_output.clone().filter(|p| p.is_file()) {
@@ -1727,16 +1890,42 @@ impl eframe::App for BassBoostApp {
                     }
                     ui.horizontal(|ui| {
                         // Left controls: Play/Pause + source buttons
-                        let play_icon = if self.is_playing { "❚❚" } else { "▶" };
-                        if ui
-                            .add(
-                                egui::Button::new(egui::RichText::new(play_icon).size(15.0).color(on_primary))
-                                    .fill(accent)
-                                    .corner_radius(egui::CornerRadius::same(12))
-                                    .min_size(egui::vec2(44.0, 44.0)),
-                            )
-                            .clicked()
-                        {
+                        let play_resp = ui.add(
+                            egui::Button::new("")
+                                .fill(accent)
+                                .corner_radius(egui::CornerRadius::same(12))
+                                .min_size(egui::vec2(44.0, 44.0)),
+                        );
+                        let pc = play_resp.rect.center();
+                        if self.is_playing {
+                            ui.painter().rect_filled(
+                                egui::Rect::from_center_size(
+                                    egui::pos2(pc.x - 4.0, pc.y),
+                                    egui::vec2(3.5, 13.0),
+                                ),
+                                egui::CornerRadius::same(1),
+                                on_primary,
+                            );
+                            ui.painter().rect_filled(
+                                egui::Rect::from_center_size(
+                                    egui::pos2(pc.x + 4.0, pc.y),
+                                    egui::vec2(3.5, 13.0),
+                                ),
+                                egui::CornerRadius::same(1),
+                                on_primary,
+                            );
+                        } else {
+                            ui.painter().add(egui::Shape::convex_polygon(
+                                vec![
+                                    egui::pos2(pc.x - 4.5, pc.y - 7.0),
+                                    egui::pos2(pc.x - 4.5, pc.y + 7.0),
+                                    egui::pos2(pc.x + 7.0, pc.y),
+                                ],
+                                on_primary,
+                                egui::Stroke::NONE,
+                            ));
+                        }
+                        if play_resp.clicked() {
                             if self.is_playing {
                                 if let Some(s) = &self.sink {
                                     s.pause();
@@ -1758,12 +1947,15 @@ impl eframe::App for BassBoostApp {
 
                         ui.vertical(|ui| {
                             ui.set_width(140.0);
-                            let track_name = self
-                                .loaded_track
-                                .as_ref()
-                                .and_then(|t| t.path.file_name())
-                                .and_then(|s| s.to_str())
-                                .unwrap_or(self.t("Трек не загружен", "No track loaded"));
+                            let track_name = if sys_active {
+                                self.t("ПК-аудио (авто)", "PC Audio (auto)")
+                            } else {
+                                self.loaded_track
+                                    .as_ref()
+                                    .and_then(|t| t.path.file_name())
+                                    .and_then(|s| s.to_str())
+                                    .unwrap_or(self.t("Слушаю звук ПК...", "Listening PC audio..."))
+                            };
                             ui.add(
                                 egui::Label::new(egui::RichText::new(track_name).size(12.0).color(text_primary))
                                     .truncate(),
@@ -1824,7 +2016,7 @@ impl eframe::App for BassBoostApp {
 
                             // Radial beat bars around the circle
                             let count = self.bars.len();
-                            let rot = if self.is_playing {
+                            let rot = if self.is_playing || sys_active {
                                 (now_p as f32) * 0.45
                             } else {
                                 0.0
@@ -1839,7 +2031,7 @@ impl eframe::App for BassBoostApp {
                                 let p1 = egui::pos2(center.x + cos_a * inner_r, center.y + sin_a * inner_r);
                                 let p2 = egui::pos2(center.x + cos_a * outer_r, center.y + sin_a * outer_r);
                                 let col = if val > 0.55 { accent } else { secondary_container };
-                                vp.line_segment([p1, p2], egui::Stroke::new(2.4, col));
+                                vp.line_segment([p1, p2], egui::Stroke::new(2.4_f32, col));
                             }
 
                             // Pulsing inner circle
@@ -2477,6 +2669,7 @@ fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([820.0, 640.0])
         .with_min_inner_size([720.0, 560.0])
+        .with_maximized(true)
         .with_drag_and_drop(true);
     if let Some(icon_data) = icon {
         viewport = viewport.with_icon(icon_data);
