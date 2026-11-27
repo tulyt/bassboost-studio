@@ -361,7 +361,7 @@ impl Pan8D {
 }
 
 fn build_drawn_8d_filter(points: &[egui::Pos2], speed_hz: f32) -> String {
-    let steps = 12_usize;
+    let steps = 16_usize;
     let hz = speed_hz.clamp(0.05, 2.0);
     let mut gains_l = Vec::with_capacity(steps);
     let mut gains_r = Vec::with_capacity(steps);
@@ -370,10 +370,10 @@ fn build_drawn_8d_filter(points: &[egui::Pos2], speed_hz: f32) -> String {
         let idx = (i * points.len()) / steps;
         let pt = points[idx.min(points.len() - 1)];
         let x = pt.x.clamp(-1.0, 1.0); // -1 = left, +1 = right
-        let y = pt.y.clamp(-1.0, 1.0); // -1 = front, +1 = back (slightly softer)
-        let depth = 1.0 - (y.max(0.0) * 0.25);
-        let l = (0.55 - x * 0.45).clamp(0.08, 1.0) * depth;
-        let r = (0.55 + x * 0.45).clamp(0.08, 1.0) * depth;
+        let y = pt.y.clamp(-1.0, 1.0); // -1 = front, +1 = back
+        let depth = 1.0 - (y.max(0.0) * 0.28);
+        let l = ((1.0 - x) * 0.5).powf(1.35).clamp(0.02, 1.0) * depth;
+        let r = ((1.0 + x) * 0.5).powf(1.35).clamp(0.02, 1.0) * depth;
         gains_l.push(l);
         gains_r.push(r);
     }
@@ -391,7 +391,7 @@ fn build_drawn_8d_filter(points: &[egui::Pos2], speed_hz: f32) -> String {
     let expr_l = build_piecewise(&gains_l, hz);
     let expr_r = build_piecewise(&gains_r, hz);
     format!(
-        "[0:a]asplit=2[l][r];[l]pan=mono|c0=c0,volume='{expr_l}':eval=frame[lo];[r]pan=mono|c0=c1,volume='{expr_r}':eval=frame[ro];[lo][ro]amerge=inputs=2,bass=g=12:f=75:w=0.6,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95"
+        "[0:a]aformat=channel_layouts=stereo,asplit=2[l][r];[l]pan=mono|c0=c0,volume='{expr_l}':eval=frame[lo];[r]pan=mono|c0=c1,volume='{expr_r}':eval=frame[ro];[lo][ro]amerge=inputs=2,bass=g=12:f=75:w=0.6,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95"
     )
 }
 
@@ -724,7 +724,7 @@ impl BassBoostApp {
         let ctx_clone = ctx.clone();
         thread::spawn(move || {
             let (filter_flag, filter_expr) = if suffix == "_8d_bass" {
-                if drawn_8d.len() >= 2 {
+                if !drawn_8d.is_empty() {
                     ("-filter_complex".to_owned(), build_drawn_8d_filter(&drawn_8d, speed_8d))
                 } else {
                     ("-af".to_owned(), pan_8d.build_filter(speed_8d))
@@ -1150,18 +1150,31 @@ impl eframe::App for BassBoostApp {
                                                 }
                                             }
                                         }
-                                        if self.drawn_8d.len() >= 2 {
-                                            let screen_pts: Vec<egui::Pos2> = self
-                                                .drawn_8d
-                                                .iter()
-                                                .map(|pt| {
-                                                    egui::pos2(
-                                                        pad_rect.center().x + pt.x * (pad_rect.width() * 0.5),
-                                                        pad_rect.center().y + pt.y * (pad_rect.height() * 0.5),
-                                                    )
-                                                })
-                                                .collect();
-                                            p.add(egui::Shape::line(screen_pts, egui::Stroke::new(2.0_f32, accent)));
+                                        if !self.drawn_8d.is_empty() {
+                                            if self.drawn_8d.len() >= 2 {
+                                                let screen_pts: Vec<egui::Pos2> = self
+                                                    .drawn_8d
+                                                    .iter()
+                                                    .map(|pt| {
+                                                        egui::pos2(
+                                                            pad_rect.center().x + pt.x * (pad_rect.width() * 0.5),
+                                                            pad_rect.center().y + pt.y * (pad_rect.height() * 0.5),
+                                                        )
+                                                    })
+                                                    .collect();
+                                                p.add(egui::Shape::line(screen_pts.clone(), egui::Stroke::new(2.0_f32, accent)));
+                                                let t = ctx.input(|i| i.time) as f32 * self.speed_8d;
+                                                let idx = ((t.fract() * screen_pts.len() as f32) as usize).min(screen_pts.len() - 1);
+                                                p.circle_filled(screen_pts[idx], 4.0, text_primary);
+                                                ctx.request_repaint();
+                                            } else {
+                                                let pt = self.drawn_8d[0];
+                                                let sp = egui::pos2(
+                                                    pad_rect.center().x + pt.x * (pad_rect.width() * 0.5),
+                                                    pad_rect.center().y + pt.y * (pad_rect.height() * 0.5),
+                                                );
+                                                p.circle_filled(sp, 5.0, accent);
+                                            }
                                         } else {
                                             let pan_label = self.pan_8d.label(self.lang);
                                             ui.add_space(4.0);
