@@ -9,7 +9,19 @@ use std::thread;
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
-const AUDIO_EXTS: &[&str] = &["mp3", "wav", "flac", "ogg", "m4a", "aac", "opus", "wma"];
+const AUDIO_EXTS: &[&str] = &[
+    "mp3", "wav", "flac", "ogg", "m4a", "aac", "opus", "wma", "aiff", "aif", "alac", "wv", "ape",
+    "mka", "mp4", "mkv", "webm", "mov",
+];
+
+fn is_supported_audio(path: &std::path::Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| AUDIO_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+            .unwrap_or(false)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Lang {
@@ -283,6 +295,7 @@ struct BassBoostApp {
     folder_tracks: Vec<PathBuf>,
     selected_folder_idx: Option<usize>,
     selected_mode: usize,
+    mode_search: String,
     format: OutputFormat,
     status: String,
     is_processing: bool,
@@ -306,6 +319,7 @@ impl BassBoostApp {
             folder_tracks,
             selected_folder_idx: None,
             selected_mode: 2,
+            mode_search: String::new(),
             format: OutputFormat::Mp3,
             status: "Перетащи трек в окно или выбери файл".to_owned(),
             is_processing: false,
@@ -344,6 +358,15 @@ impl BassBoostApp {
                 self.t("Файл не найден", "File not found"),
                 input.display()
             );
+            return;
+        }
+        if !is_supported_audio(&input) {
+            self.status = self
+                .t(
+                    "Ошибка: это не поддерживаемый аудио/видео файл!",
+                    "Error: unsupported file format!",
+                )
+                .to_owned();
             return;
         }
         let Some(ffmpeg) = self.ffmpeg.clone() else {
@@ -447,12 +470,21 @@ impl eframe::App for BassBoostApp {
                 .collect()
         });
         if let Some(first) = dropped.first() {
-            self.input_path = first.display().to_string();
-            self.status = format!(
-                "{}: {}",
-                self.t("Выбран", "Selected"),
-                first.file_name().and_then(|s| s.to_str()).unwrap_or("")
-            );
+            if is_supported_audio(first) {
+                self.input_path = first.display().to_string();
+                self.status = format!(
+                    "{}: {}",
+                    self.t("Выбран", "Selected"),
+                    first.file_name().and_then(|s| s.to_str()).unwrap_or("")
+                );
+            } else {
+                self.status = self
+                    .t(
+                        "Отклонено: можно кидать только аудио/видео файлы!",
+                        "Rejected: only audio/video files are supported!",
+                    )
+                    .to_owned();
+            }
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -488,25 +520,28 @@ impl eframe::App for BassBoostApp {
             ui.group(|ui| {
                 ui.label(egui::RichText::new(self.t("1. Трек", "1. Track")).strong());
                 let hint = self.t("Путь к аудиофайлу...", "Path to audio file...");
+                let browse_lbl = self.t("Выбрать файл...", "Browse...");
                 ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.input_path)
-                            .desired_width(f32::INFINITY)
-                            .hint_text(hint),
-                    );
-                    if ui.button(self.t("Выбрать файл...", "Browse...")).clicked() {
-                        if let Some(file) = rfd::FileDialog::new()
-                            .add_filter("Audio", AUDIO_EXTS)
-                            .pick_file()
-                        {
-                            self.input_path = file.display().to_string();
-                            self.status = format!(
-                                "{}: {}",
-                                self.t("Выбран", "Selected"),
-                                file.file_name().and_then(|s| s.to_str()).unwrap_or("")
-                            );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(browse_lbl).clicked() {
+                            if let Some(file) = rfd::FileDialog::new()
+                                .add_filter("Audio / Video", AUDIO_EXTS)
+                                .pick_file()
+                            {
+                                self.input_path = file.display().to_string();
+                                self.status = format!(
+                                    "{}: {}",
+                                    self.t("Выбран", "Selected"),
+                                    file.file_name().and_then(|s| s.to_str()).unwrap_or("")
+                                );
+                            }
                         }
-                    }
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.input_path)
+                                .desired_width(f32::INFINITY)
+                                .hint_text(hint),
+                        );
+                    });
                 });
 
                 ui.horizontal(|ui| {
@@ -553,6 +588,11 @@ impl eframe::App for BassBoostApp {
 
             // Modes
             ui.group(|ui| {
+                let search_hint = self.t(
+                    "Умный поиск режима (напр. phonk, саб, 8d)...",
+                    "Smart search (e.g. phonk, sub, 8d)...",
+                );
+                let clear_lbl = self.t("Очистить", "Clear");
                 ui.label(
                     egui::RichText::new(self.t(
                         "2. Режим басбуста / эффект (24 режима)",
@@ -560,14 +600,43 @@ impl eframe::App for BassBoostApp {
                     ))
                     .strong(),
                 );
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if !self.mode_search.is_empty() && ui.button(clear_lbl).clicked() {
+                            self.mode_search.clear();
+                        }
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.mode_search)
+                                .desired_width(f32::INFINITY)
+                                .hint_text(search_hint),
+                        );
+                    });
+                });
+                let query = self.mode_search.trim().to_lowercase();
+                let words: Vec<&str> = query.split_whitespace().collect();
                 egui::ScrollArea::vertical()
-                    .max_height(250.0)
+                    .max_height(225.0)
                     .show(ui, |ui| {
+                        let mut any_shown = false;
                         for (idx, mode) in MODES.iter().enumerate() {
-                            ui.selectable_value(
-                                &mut self.selected_mode,
-                                idx,
-                                mode.label(self.lang),
+                            let label = mode.label(self.lang);
+                            if !words.is_empty() {
+                                let lower_ru = mode.label_ru.to_lowercase();
+                                let lower_en = mode.label_en.to_lowercase();
+                                let matches = words
+                                    .iter()
+                                    .all(|w| lower_ru.contains(w) || lower_en.contains(w));
+                                if !matches {
+                                    continue;
+                                }
+                            }
+                            any_shown = true;
+                            ui.selectable_value(&mut self.selected_mode, idx, label);
+                        }
+                        if !any_shown {
+                            ui.label(
+                                egui::RichText::new(self.t("Ничего не найдено", "No matching modes"))
+                                    .color(egui::Color32::GRAY),
                             );
                         }
                     });
