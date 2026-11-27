@@ -873,6 +873,79 @@ impl eframe::App for BassBoostApp {
         visuals.widgets.active.corner_radius = egui::CornerRadius::same(8);
         ctx.set_visuals(visuals);
 
+        egui::TopBottomPanel::bottom("action_bar")
+            .frame(
+                egui::Frame::new()
+                    .fill(bg)
+                    .stroke(egui::Stroke::new(1.0_f32, border))
+                    .inner_margin(egui::Margin::symmetric(24, 14)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let btn_text = if self.is_processing {
+                        self.t("Обработка...", "Processing...")
+                    } else {
+                        self.t("Обработать трек", "Render track")
+                    };
+                    let primary_btn = ui.add_enabled(
+                        !self.is_processing,
+                        egui::Button::new(
+                            egui::RichText::new(btn_text)
+                                .size(14.0)
+                                .color(bg),
+                        )
+                        .fill(text_primary)
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(egui::CornerRadius::same(8))
+                        .min_size(egui::vec2(170.0, 38.0)),
+                    );
+                    if primary_btn.clicked() {
+                        self.start_processing(ctx);
+                    }
+
+                    if self.ffmpeg.is_none()
+                        && ui
+                            .add(
+                                egui::Button::new(self.t("Указать ffmpeg.exe", "Locate ffmpeg.exe"))
+                                    .min_size(egui::vec2(140.0, 38.0)),
+                            )
+                            .clicked()
+                    {
+                        if let Some(file) = rfd::FileDialog::new()
+                            .add_filter("ffmpeg.exe", &["exe"])
+                            .pick_file()
+                        {
+                            self.ffmpeg = Some(file);
+                            self.status = self
+                                .t("FFmpeg подключён", "FFmpeg connected")
+                                .to_owned();
+                        }
+                    }
+
+                    if let Some(out) = &self.last_output {
+                        if ui
+                            .add(
+                                egui::Button::new(self.t("Показать в папке", "Show in folder"))
+                                    .min_size(egui::vec2(140.0, 38.0)),
+                            )
+                            .clicked()
+                        {
+                            let _ = Command::new("explorer").arg("/select,").arg(out).spawn();
+                        }
+                    }
+
+                    ui.add_space(8.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&self.status)
+                                .size(12.0)
+                                .color(text_secondary),
+                        )
+                        .truncate(),
+                    );
+                });
+            });
+
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::central_panel(&ctx.style())
@@ -1104,73 +1177,6 @@ impl eframe::App for BassBoostApp {
                                         }
                                     }
                                 });
-
-                            left.add_space(16.0);
-
-                            let btn_text = if self.is_processing {
-                                self.t("Обработка...", "Processing...")
-                            } else {
-                                self.t("Обработать трек", "Render track")
-                            };
-                            let primary_btn = left.add_enabled(
-                                !self.is_processing,
-                                egui::Button::new(
-                                    egui::RichText::new(btn_text)
-                                        .size(14.0)
-                                        .color(bg),
-                                )
-                                .fill(text_primary)
-                                .stroke(egui::Stroke::NONE)
-                                .corner_radius(egui::CornerRadius::same(8))
-                                .min_size(egui::vec2(left.available_width(), 40.0)),
-                            );
-                            if primary_btn.clicked() {
-                                self.start_processing(ctx);
-                            }
-
-                            left.add_space(8.0);
-                            left.horizontal(|ui| {
-                                if self.ffmpeg.is_none()
-                                    && ui
-                                        .add(
-                                            egui::Button::new(self.t("Указать ffmpeg.exe", "Locate ffmpeg.exe"))
-                                                .min_size(egui::vec2(132.0, 32.0)),
-                                        )
-                                        .clicked()
-                                {
-                                    if let Some(file) = rfd::FileDialog::new()
-                                        .add_filter("ffmpeg.exe", &["exe"])
-                                        .pick_file()
-                                    {
-                                        self.ffmpeg = Some(file);
-                                        self.status = self
-                                            .t("FFmpeg подключён", "FFmpeg connected")
-                                            .to_owned();
-                                    }
-                                }
-
-                                if let Some(out) = &self.last_output {
-                                    if ui
-                                        .add(
-                                            egui::Button::new(self.t("Показать в папке", "Show in folder"))
-                                                .min_size(egui::vec2(132.0, 32.0)),
-                                        )
-                                        .clicked()
-                                    {
-                                        let _ = Command::new("explorer").arg("/select,").arg(out).spawn();
-                                    }
-                                }
-                            });
-
-                            left.add_space(8.0);
-                            left.add(
-                                egui::Label::new(
-                                    egui::RichText::new(&self.status)
-                                        .size(12.0)
-                                        .color(text_secondary),
-                                )
-                                .wrap(),
-                            );
                         },
                     );
 
@@ -1271,6 +1277,7 @@ impl eframe::App for BassBoostApp {
                                                     if is_sel { text_primary } else { text_secondary },
                                                 );
                                                 job.wrap.max_width = text_clip.width();
+                                                job.wrap.max_rows = 1;
                                                 job.wrap.break_anywhere = false;
                                                 let galley = ui.fonts(|f| f.layout_job(job));
                                                 ui.painter_at(text_clip).galley(
@@ -1331,8 +1338,8 @@ impl eframe::App for BassBoostApp {
 fn main() -> eframe::Result<()> {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).ok();
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([780.0, 540.0])
-        .with_min_inner_size([680.0, 500.0])
+        .with_inner_size([800.0, 580.0])
+        .with_min_inner_size([700.0, 520.0])
         .with_drag_and_drop(true);
     if let Some(icon_data) = icon {
         viewport = viewport.with_icon(icon_data);
