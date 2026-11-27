@@ -41,6 +41,26 @@ enum Md3Theme {
 impl Md3Theme {
     const ALL: &[Self] = &[Self::Lilac, Self::Ocean, Self::Mint, Self::Peach, Self::Gold];
 
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Lilac => "lilac",
+            Self::Ocean => "ocean",
+            Self::Mint => "mint",
+            Self::Peach => "peach",
+            Self::Gold => "gold",
+        }
+    }
+
+    fn from_str(s: &str) -> Self {
+        match s.trim() {
+            "ocean" => Self::Ocean,
+            "mint" => Self::Mint,
+            "peach" => Self::Peach,
+            "gold" => Self::Gold,
+            _ => Self::Lilac,
+        }
+    }
+
     fn colors(self) -> (egui::Color32, egui::Color32, egui::Color32, egui::Color32, egui::Color32, egui::Color32, egui::Color32, egui::Color32) {
         // (bg, surface, well, bar_bg, accent, on_primary, secondary_container, on_secondary_container)
         match self {
@@ -708,6 +728,38 @@ fn scan_exe_folder() -> Vec<PathBuf> {
     files
 }
 
+fn settings_file_path() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|dir| {
+        PathBuf::from(dir)
+            .join("BassBoostStudio")
+            .join("settings.ini")
+    })
+}
+
+fn draw_md3_lobe_shape(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    lobes: f32,
+    depth: f32,
+    rot: f32,
+    fill: egui::Color32,
+) {
+    let segments = 72_usize;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(center, fill);
+    for i in 0..=segments {
+        let theta = (i as f32 / segments as f32) * std::f32::consts::TAU;
+        let r = radius * (1.0 + depth * (lobes * theta).cos());
+        let a = theta + rot;
+        mesh.colored_vertex(egui::pos2(center.x + r * a.cos(), center.y + r * a.sin()), fill);
+    }
+    for i in 1..=segments {
+        mesh.add_triangle(0, i as u32, (i + 1) as u32);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 struct BassBoostApp {
     lang: Lang,
     theme: Md3Theme,
@@ -728,6 +780,10 @@ struct BassBoostApp {
     is_processing: bool,
     last_output: Option<PathBuf>,
     rx: Option<Receiver<Result<PathBuf, String>>>,
+    smooth_mx: f32,
+    smooth_my: f32,
+    lens_alpha: f32,
+    last_time: f64,
 }
 
 impl BassBoostApp {
@@ -739,7 +795,7 @@ impl BassBoostApp {
             .or_else(|| folder_tracks.first().map(|p| p.display().to_string()))
             .unwrap_or_default();
 
-        Self {
+        let mut app = Self {
             lang: Lang::Ru,
             theme: Md3Theme::Lilac,
             ffmpeg: find_ffmpeg(),
@@ -759,7 +815,94 @@ impl BassBoostApp {
             is_processing: false,
             last_output: None,
             rx: None,
+            smooth_mx: 400.0,
+            smooth_my: 300.0,
+            lens_alpha: 0.0,
+            last_time: 0.0,
+        };
+        app.load_settings();
+        app
+    }
+
+    fn load_settings(&mut self) {
+        let Some(path) = settings_file_path() else {
+            return;
+        };
+        let Ok(content) = std::fs::read_to_string(path) else {
+            return;
+        };
+        for line in content.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                let v = v.trim();
+                match k.trim() {
+                    "lang" => self.lang = if v == "en" { Lang::En } else { Lang::Ru },
+                    "theme" => self.theme = Md3Theme::from_str(v),
+                    "format" => {
+                        if let Ok(idx) = v.parse::<usize>() {
+                            if let Some(&fmt) = OutputFormat::ALL.get(idx) {
+                                self.format = fmt;
+                            }
+                        }
+                    }
+                    "volume" => {
+                        if let Ok(val) = v.parse::<u8>() {
+                            self.volume_level = val.clamp(1, 60);
+                        }
+                    }
+                    "bass" => {
+                        if let Ok(val) = v.parse::<u8>() {
+                            self.bass_level = val.clamp(1, 60);
+                        }
+                    }
+                    "speed_8d" => {
+                        if let Ok(val) = v.parse::<f32>() {
+                            self.speed_8d = val.clamp(0.05, 1.50);
+                        }
+                    }
+                    "pan_8d" => {
+                        if let Ok(idx) = v.parse::<usize>() {
+                            if let Some(&p) = Pan8D::ALL.get(idx) {
+                                self.pan_8d = p;
+                            }
+                        }
+                    }
+                    "multi_mode" => self.multi_mode = v == "true",
+                    _ => {}
+                }
+            }
         }
+        if self.lang == Lang::En {
+            self.status = "Drop an audio file or choose below".to_owned();
+        }
+    }
+
+    fn save_settings(&self) {
+        let Some(path) = settings_file_path() else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let fmt_idx = OutputFormat::ALL
+            .iter()
+            .position(|&f| f == self.format)
+            .unwrap_or(0);
+        let pan_idx = Pan8D::ALL
+            .iter()
+            .position(|&p| p == self.pan_8d)
+            .unwrap_or(0);
+        let data = format!(
+            "lang={}\ntheme={}\nformat={}\nvolume={}\nbass={}\nspeed_8d={:.2}\npan_8d={}\nmulti_mode={}\n",
+            if self.lang == Lang::En { "en" } else { "ru" },
+            self.theme.as_str(),
+            fmt_idx,
+            self.volume_level,
+            self.bass_level,
+            self.speed_8d,
+            pan_idx,
+            self.multi_mode
+        );
+        let _ = std::fs::write(path, data);
     }
 
     fn has_8d_selected(&self) -> bool {
@@ -1203,13 +1346,63 @@ impl eframe::App for BassBoostApp {
                 });
             });
 
+        let surface_card = egui::Color32::from_rgba_unmultiplied(surface.r(), surface.g(), surface.b(), 230);
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::central_panel(&ctx.style())
                     .fill(bg)
-                    .inner_margin(egui::Margin::same(24)),
+                    .inner_margin(egui::Margin::same(20)),
             )
             .show(ctx, |ui| {
+                // Interactive Material 3 Expressive shape backdrop
+                let now = ctx.input(|i| i.time);
+                let dt = if self.last_time == 0.0 {
+                    0.016_f32
+                } else {
+                    (now - self.last_time).clamp(0.001, 0.05) as f32
+                };
+                self.last_time = now;
+                let lerp_k = 1.0 - (-dt * 6.5).exp();
+                if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
+                    self.smooth_mx += (pos.x - self.smooth_mx) * lerp_k;
+                    self.smooth_my += (pos.y - self.smooth_my) * lerp_k;
+                    self.lens_alpha += (1.0 - self.lens_alpha) * lerp_k;
+                } else {
+                    self.lens_alpha += (0.0 - self.lens_alpha) * lerp_k;
+                }
+
+                let screen_rect = ctx.screen_rect();
+                let bg_p = ui.painter_at(screen_rect);
+                let t = now as f32;
+                let col_a = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 16);
+                let col_b = egui::Color32::from_rgba_unmultiplied(secondary_container.r(), secondary_container.g(), secondary_container.b(), 26);
+                let col_c = egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), (22.0 * self.lens_alpha) as u8);
+
+                let c1 = egui::pos2(
+                    screen_rect.left() + screen_rect.width() * 0.16 + (t * 0.35).sin() * 14.0,
+                    screen_rect.top() + screen_rect.height() * 0.24 + (t * 0.28).cos() * 12.0,
+                );
+                draw_md3_lobe_shape(&bg_p, c1, 145.0, 9.0, 0.08, t * 0.08, col_a);
+
+                let c2 = egui::pos2(
+                    screen_rect.right() - screen_rect.width() * 0.14 + (t * 0.25).cos() * 18.0,
+                    screen_rect.bottom() - screen_rect.height() * 0.22 + (t * 0.31).sin() * 14.0,
+                );
+                draw_md3_lobe_shape(&bg_p, c2, 175.0, 4.0, 0.10, -t * 0.06, col_b);
+
+                if self.lens_alpha > 0.02 {
+                    draw_md3_lobe_shape(
+                        &bg_p,
+                        egui::pos2(self.smooth_mx, self.smooth_my),
+                        96.0,
+                        7.0,
+                        0.07,
+                        t * 0.25,
+                        col_c,
+                    );
+                }
+                ctx.request_repaint();
+
                 // Quiet top bar
                 ui.horizontal(|ui| {
                     ui.label(
@@ -1223,12 +1416,14 @@ impl eframe::App for BassBoostApp {
                             if !self.is_processing && self.last_output.is_none() {
                                 self.status = "Drop an audio file or choose below".to_owned();
                             }
+                            self.save_settings();
                         }
                         if ui.selectable_label(self.lang == Lang::Ru, "RU").clicked() {
                             self.lang = Lang::Ru;
                             if !self.is_processing && self.last_output.is_none() {
                                 self.status = "Перетащи аудиофайл или выбери ниже".to_owned();
                             }
+                            self.save_settings();
                         }
                         ui.add_space(12.0);
                         // Material 3 color palette swatches
@@ -1245,6 +1440,7 @@ impl eframe::App for BassBoostApp {
                             }
                             if dot_resp.clicked() {
                                 self.theme = t_opt;
+                                self.save_settings();
                             }
                         }
                         ui.add_space(8.0);
@@ -1272,19 +1468,21 @@ impl eframe::App for BassBoostApp {
                 let col_h = ui.available_height();
 
                 ui.horizontal_top(|ui| {
-                    // LEFT COLUMN: Source, Format, Primary Action
+                    // LEFT COLUMN: Source, Format, Sliders, 8D (scrollable so nothing ever clips)
                     ui.allocate_ui_with_layout(
                         egui::vec2(left_w, col_h),
                         egui::Layout::top_down(egui::Align::Min),
-                        |left| {
-                            left.set_max_width(left_w);
-
-                            egui::Frame::new()
-                                .fill(surface)
-                                .stroke(egui::Stroke::NONE)
-                                .corner_radius(egui::CornerRadius::same(24))
-                                .inner_margin(egui::Margin::same(18))
-                                .show(left, |ui| {
+                        |left_outer| {
+                            left_outer.set_max_width(left_w);
+                            egui::ScrollArea::vertical()
+                                .id_salt("left_col_scroll")
+                                .show(left_outer, |left| {
+                                    egui::Frame::new()
+                                        .fill(surface_card)
+                                        .stroke(egui::Stroke::NONE)
+                                        .corner_radius(egui::CornerRadius::same(24))
+                                        .inner_margin(egui::Margin::same(14))
+                                        .show(left, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.label(egui::RichText::new(self.t("Источник", "Source")).size(13.0).color(text_secondary));
                                     ui.add_space(8.0);
@@ -1362,14 +1560,15 @@ impl eframe::App for BassBoostApp {
                             left.add_space(12.0);
 
                             egui::Frame::new()
-                                .fill(surface)
+                                .fill(surface_card)
                                 .stroke(egui::Stroke::NONE)
                                 .corner_radius(egui::CornerRadius::same(24))
-                                .inner_margin(egui::Margin::same(18))
+                                .inner_margin(egui::Margin::same(14))
                                 .show(left, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.label(egui::RichText::new(self.t("Формат вывода", "Export format")).size(13.0).color(text_secondary));
-                                    ui.add_space(8.0);
+                                    ui.add_space(6.0);
+                                    let prev_fmt = self.format;
                                     let current_fmt_label = self.format.label(self.lang);
                                     egui::ComboBox::from_id_salt("output_format")
                                         .selected_text(current_fmt_label)
@@ -1380,14 +1579,21 @@ impl eframe::App for BassBoostApp {
                                                 ui.selectable_value(&mut self.format, fmt, fmt.label(self.lang));
                                             }
                                         });
+                                    if self.format != prev_fmt {
+                                        self.save_settings();
+                                    }
 
+                                    ui.add_space(8.0);
                                     ui.horizontal(|ui| {
                                         ui.label(egui::RichText::new(self.t("Громкость", "Volume")).size(12.0).color(text_secondary));
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                             ui.label(egui::RichText::new(format!("{}/60", self.volume_level)).size(12.0).color(text_muted));
                                         });
                                     });
-                                    ui.add(egui::Slider::new(&mut self.volume_level, 1..=60).show_value(false));
+                                    ui.spacing_mut().slider_width = (ui.available_width() - 10.0).max(100.0);
+                                    if ui.add(egui::Slider::new(&mut self.volume_level, 1..=60).show_value(false)).changed() {
+                                        self.save_settings();
+                                    }
 
                                     ui.horizontal(|ui| {
                                         ui.label(egui::RichText::new(self.t("Сила баса", "Bass power")).size(12.0).color(text_secondary));
@@ -1395,19 +1601,25 @@ impl eframe::App for BassBoostApp {
                                             ui.label(egui::RichText::new(format!("{}/60", self.bass_level)).size(12.0).color(text_muted));
                                         });
                                     });
-                                    ui.add(egui::Slider::new(&mut self.bass_level, 1..=60).show_value(false));
+                                    ui.spacing_mut().slider_width = (ui.available_width() - 10.0).max(100.0);
+                                    if ui.add(egui::Slider::new(&mut self.bass_level, 1..=60).show_value(false)).changed() {
+                                        self.save_settings();
+                                    }
 
                                     if self.has_8d_selected() {
-                                        ui.add_space(10.0);
+                                        ui.add_space(8.0);
                                         ui.horizontal(|ui| {
                                             ui.label(egui::RichText::new(self.t("Скорость 8D", "8D Speed")).size(12.0).color(text_secondary));
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                                 ui.label(egui::RichText::new(format!("{:.2} Hz", self.speed_8d)).size(12.0).color(text_muted));
                                             });
                                         });
-                                        ui.add(egui::Slider::new(&mut self.speed_8d, 0.05_f32..=1.50_f32).show_value(false));
+                                        ui.spacing_mut().slider_width = (ui.available_width() - 10.0).max(100.0);
+                                        if ui.add(egui::Slider::new(&mut self.speed_8d, 0.05_f32..=1.50_f32).show_value(false)).changed() {
+                                            self.save_settings();
+                                        }
 
-                                        ui.add_space(6.0);
+                                        ui.add_space(4.0);
                                         ui.horizontal(|ui| {
                                             ui.label(egui::RichText::new(self.t("Нарисуй путь звука", "Draw 8D path")).size(12.0).color(text_secondary));
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1417,15 +1629,14 @@ impl eframe::App for BassBoostApp {
                                             });
                                         });
                                         let (pad_rect, pad_resp) = ui.allocate_exact_size(
-                                            egui::vec2(ui.available_width(), 78.0),
+                                            egui::vec2(ui.available_width(), 64.0),
                                             egui::Sense::click_and_drag(),
                                         );
                                         let p = ui.painter_at(pad_rect);
-                                        p.rect_filled(pad_rect, egui::CornerRadius::same(6), well);
-                                        p.rect_stroke(pad_rect, egui::CornerRadius::same(6), egui::Stroke::NONE, egui::StrokeKind::Inside);
-                                        p.circle_stroke(pad_rect.center(), 10.0, egui::Stroke::new(1.0_f32, text_muted));
-                                        p.text(pad_rect.left_center() + egui::vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, "L", egui::FontId::proportional(11.0), text_muted);
-                                        p.text(pad_rect.right_center() - egui::vec2(6.0, 0.0), egui::Align2::RIGHT_CENTER, "R", egui::FontId::proportional(11.0), text_muted);
+                                        p.rect_filled(pad_rect, egui::CornerRadius::same(12), well);
+                                        p.circle_stroke(pad_rect.center(), 9.0, egui::Stroke::new(1.0_f32, text_muted));
+                                        p.text(pad_rect.left_center() + egui::vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, "L", egui::FontId::proportional(11.0), text_muted);
+                                        p.text(pad_rect.right_center() - egui::vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, "R", egui::FontId::proportional(11.0), text_muted);
 
                                         if pad_resp.drag_started() {
                                             self.drawn_8d.clear();
@@ -1466,6 +1677,7 @@ impl eframe::App for BassBoostApp {
                                                 p.circle_filled(sp, 5.0, accent);
                                             }
                                         } else {
+                                            let prev_pan = self.pan_8d;
                                             let pan_label = self.pan_8d.label(self.lang);
                                             ui.add_space(4.0);
                                             egui::ComboBox::from_id_salt("pan_8d_dir")
@@ -1477,8 +1689,12 @@ impl eframe::App for BassBoostApp {
                                                         ui.selectable_value(&mut self.pan_8d, p, p.label(self.lang));
                                                     }
                                                 });
+                                            if self.pan_8d != prev_pan {
+                                                self.save_settings();
+                                            }
                                         }
                                     }
+                                });
                                 });
                         },
                     );
@@ -1493,10 +1709,10 @@ impl eframe::App for BassBoostApp {
                             right.set_max_width(right_w);
 
                             egui::Frame::new()
-                                .fill(surface)
+                                .fill(surface_card)
                                 .stroke(egui::Stroke::NONE)
                                 .corner_radius(egui::CornerRadius::same(24))
-                                .inner_margin(egui::Margin::same(18))
+                                .inner_margin(egui::Margin::same(14))
                                 .show(right, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
@@ -1666,8 +1882,8 @@ impl eframe::App for BassBoostApp {
 fn main() -> eframe::Result<()> {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).ok();
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([800.0, 580.0])
-        .with_min_inner_size([700.0, 520.0])
+        .with_inner_size([820.0, 640.0])
+        .with_min_inner_size([720.0, 560.0])
         .with_drag_and_drop(true);
     if let Some(icon_data) = icon {
         viewport = viewport.with_icon(icon_data);
