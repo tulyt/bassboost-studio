@@ -603,7 +603,8 @@ struct BassBoostApp {
     input_path: String,
     folder_tracks: Vec<PathBuf>,
     selected_folder_idx: Option<usize>,
-    selected_mode: usize,
+    selected_modes: Vec<usize>,
+    multi_mode: bool,
     pan_8d: Pan8D,
     speed_8d: f32,
     drawn_8d: Vec<egui::Pos2>,
@@ -613,6 +614,10 @@ struct BassBoostApp {
     is_processing: bool,
     last_output: Option<PathBuf>,
     rx: Option<Receiver<Result<PathBuf, String>>>,
+    smooth_mx: f32,
+    smooth_my: f32,
+    lens_alpha: f32,
+    last_time: f64,
 }
 
 impl BassBoostApp {
@@ -630,7 +635,8 @@ impl BassBoostApp {
             input_path: initial_path,
             folder_tracks,
             selected_folder_idx: None,
-            selected_mode: 2,
+            selected_modes: vec![2],
+            multi_mode: false,
             pan_8d: Pan8D::Loop,
             speed_8d: 0.25,
             drawn_8d: Vec::new(),
@@ -640,7 +646,17 @@ impl BassBoostApp {
             is_processing: false,
             last_output: None,
             rx: None,
+            smooth_mx: 400.0,
+            smooth_my: 280.0,
+            lens_alpha: 0.0,
+            last_time: 0.0,
         }
+    }
+
+    fn has_8d_selected(&self) -> bool {
+        self.selected_modes
+            .iter()
+            .any(|&idx| MODES[idx].suffix == "_8d_bass")
     }
 
     fn t(&self, ru: &'static str, en: &'static str) -> &'static str {
@@ -695,19 +711,35 @@ impl BassBoostApp {
         };
         self.ffmpeg = Some(ffmpeg.clone());
 
-        let mode = &MODES[self.selected_mode];
-        let suffix = mode.suffix;
+        let mut ordered = self.selected_modes.clone();
+        if ordered.is_empty() {
+            ordered.push(2);
+        }
+        ordered.sort_by_key(|&idx| {
+            let expr = MODES[idx].filter_expr;
+            if expr.starts_with("DYNAMIC_") {
+                0_u8
+            } else if MODES[idx].suffix == "_8d_bass" {
+                2_u8
+            } else {
+                1_u8
+            }
+        });
+
+        let combined_suffix = if ordered.len() == 1 {
+            MODES[ordered[0]].suffix.to_owned()
+        } else {
+            ordered.iter().map(|&i| MODES[i].suffix).collect::<String>()
+        };
         let speed_8d = self.speed_8d;
         let pan_8d = self.pan_8d;
         let drawn_8d = self.drawn_8d.clone();
-        let base_flag = mode.filter_flag.to_owned();
-        let base_expr = mode.filter_expr.to_owned();
 
         let stem = input
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("output");
-        let output = input.with_file_name(format!("{}{}.{}", stem, suffix, self.format.ext()));
+        let output = input.with_file_name(format!("{}{}.{}", stem, combined_suffix, self.format.ext()));
         let codec_args: Vec<String> = self
             .format
             .codec_args()
@@ -723,34 +755,63 @@ impl BassBoostApp {
 
         let ctx_clone = ctx.clone();
         thread::spawn(move || {
-            let (filter_flag, filter_expr) = if suffix == "_8d_bass" {
-                if !drawn_8d.is_empty() {
-                    ("-filter_complex".to_owned(), build_drawn_8d_filter(&drawn_8d, speed_8d))
+            let mut stages: Vec<String> = Vec::with_capacity(ordered.len());
+            let total = ordered.len();
+            for (stage_i, &mode_idx) in ordered.iter().enumerate() {
+                let mode = &MODES[mode_idx];
+                let in_label = if stage_i == 0 {
+                    "[0:a]".to_owned()
                 } else {
-                    ("-af".to_owned(), pan_8d.build_filter(speed_8d))
+                    format!("[s{}]", stage_i - 1)
+                };
+                let out_label = if stage_i + 1 == total {
+                    String::new()
+                } else {
+                    format!("[s{stage_i}]")
+                };
+
+                let (is_complex, raw_expr) = if mode.suffix == "_8d_bass" {
+                    if !drawn_8d.is_empty() {
+                        (true, build_drawn_8d_filter(&drawn_8d, speed_8d))
+                    } else {
+                        (false, pan_8d.build_filter(speed_8d))
+                    }
+                } else if mode.filter_expr == "DYNAMIC_SLOW_TO_FAST" {
+                    let dur = probe_duration(&ffmpeg, &input);
+                    let t1 = dur / 3.0;
+                    let t2 = (dur * 2.0) / 3.0;
+                    (
+                        true,
+                        format!(
+                            "[0:a]atrim=0:{t1:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.78,aresample=44100[a0];[0:a]atrim={t1:.2}:{t2:.2},asetpts=PTS-STARTPTS[a1];[0:a]atrim={t2:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.35,aresample=44100[a2];[a0][a1][a2]concat=n=3:v=0:a=1,bass=g=14:f=75:w=0.6,alimiter=limit=0.95"
+                        ),
+                    )
+                } else if mode.filter_expr == "DYNAMIC_FAST_TO_SLOW" {
+                    let dur = probe_duration(&ffmpeg, &input);
+                    let mid = dur / 2.0;
+                    (
+                        true,
+                        format!(
+                            "[0:a]atrim=0:{mid:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.30,aresample=44100[a0];[0:a]atrim={mid:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.75,aresample=44100[a1];[a0][a1]concat=n=2:v=0:a=1,bass=g=18:f=70:w=0.6,alimiter=limit=0.95"
+                        ),
+                    )
+                } else {
+                    (mode.filter_flag == "-filter_complex", mode.filter_expr.to_owned())
+                };
+
+                if is_complex {
+                    let mut expr = raw_expr.replace("[0:a]", &in_label);
+                    for pad in ["low", "high", "b", "h", "l", "r", "lo", "ro", "a0", "a1", "a2"] {
+                        expr = expr.replace(&format!("[{pad}]"), &format!("[{pad}_{stage_i}]"));
+                    }
+                    stages.push(format!("{expr}{out_label}"));
+                } else {
+                    stages.push(format!("{in_label}{raw_expr}{out_label}"));
                 }
-            } else if base_expr == "DYNAMIC_SLOW_TO_FAST" {
-                let dur = probe_duration(&ffmpeg, &input);
-                let t1 = dur / 3.0;
-                let t2 = (dur * 2.0) / 3.0;
-                (
-                    "-filter_complex".to_owned(),
-                    format!(
-                        "[0:a]atrim=0:{t1:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.78,aresample=44100[a0];[0:a]atrim={t1:.2}:{t2:.2},asetpts=PTS-STARTPTS[a1];[0:a]atrim={t2:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.35,aresample=44100[a2];[a0][a1][a2]concat=n=3:v=0:a=1,bass=g=14:f=75:w=0.6,alimiter=limit=0.95"
-                    ),
-                )
-            } else if base_expr == "DYNAMIC_FAST_TO_SLOW" {
-                let dur = probe_duration(&ffmpeg, &input);
-                let mid = dur / 2.0;
-                (
-                    "-filter_complex".to_owned(),
-                    format!(
-                        "[0:a]atrim=0:{mid:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.30,aresample=44100[a0];[0:a]atrim={mid:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.75,aresample=44100[a1];[a0][a1]concat=n=2:v=0:a=1,bass=g=18:f=70:w=0.6,alimiter=limit=0.95"
-                    ),
-                )
-            } else {
-                (base_flag, base_expr)
-            };
+            }
+
+            let filter_flag = "-filter_complex".to_owned();
+            let filter_expr = stages.join(";");
 
             let mut cmd = Command::new(&ffmpeg);
             #[cfg(target_os = "windows")]
@@ -842,10 +903,10 @@ impl eframe::App for BassBoostApp {
         }
 
         let mut visuals = egui::Visuals::dark();
-        let bg = egui::Color32::from_rgb(20, 20, 22);
-        let surface = egui::Color32::from_rgb(28, 28, 31);
-        let well = egui::Color32::from_rgb(15, 15, 17);
-        let border = egui::Color32::from_rgb(44, 44, 50);
+        let bg = egui::Color32::from_rgb(16, 18, 25);
+        let surface = egui::Color32::from_rgba_unmultiplied(24, 27, 36, 224);
+        let well = egui::Color32::from_rgb(12, 14, 20);
+        let border = egui::Color32::from_rgb(44, 50, 66);
         let text_primary = egui::Color32::from_rgb(242, 242, 244);
         let text_secondary = egui::Color32::from_rgb(152, 152, 160);
         let text_muted = egui::Color32::from_rgb(104, 104, 112);
@@ -953,6 +1014,71 @@ impl eframe::App for BassBoostApp {
                     .inner_margin(egui::Margin::same(24)),
             )
             .show(ctx, |ui| {
+                // Smooth Cobalt ASCII acoustic wave background
+                let now = ctx.input(|i| i.time);
+                let dt = if self.last_time == 0.0 {
+                    0.016_f32
+                } else {
+                    (now - self.last_time).clamp(0.001, 0.05) as f32
+                };
+                self.last_time = now;
+                let lerp_k = 1.0 - (-dt * 7.5).exp();
+                if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
+                    self.smooth_mx += (pos.x - self.smooth_mx) * lerp_k;
+                    self.smooth_my += (pos.y - self.smooth_my) * lerp_k;
+                    self.lens_alpha += (1.0 - self.lens_alpha) * lerp_k;
+                } else {
+                    self.lens_alpha += (0.0 - self.lens_alpha) * lerp_k;
+                }
+
+                let screen_rect = ctx.screen_rect();
+                let bg_painter = ui.painter_at(screen_rect);
+                let glyphs = [' ', '.', ':', '-', '=', '+', '*', '#'];
+                let colors = [
+                    egui::Color32::from_rgb(28, 40, 66),
+                    egui::Color32::from_rgb(42, 66, 112),
+                    egui::Color32::from_rgb(66, 114, 206),
+                    egui::Color32::from_rgb(112, 166, 252),
+                ];
+                let t = (now as f32) * if self.is_processing { 3.2 } else { 1.05 };
+                let cw = 10.0_f32;
+                let ch = 18.0_f32;
+                let cols = (screen_rect.width() / cw) as i32;
+                let rows = (screen_rect.height() / ch) as i32;
+
+                for r in 0..rows {
+                    for c in 0..cols {
+                        let x = screen_rect.left() + c as f32 * cw;
+                        let y = screen_rect.top() + r as f32 * ch;
+                        let nx = c as f32 / cols.max(1) as f32;
+                        let ny = r as f32 / rows.max(1) as f32;
+                        let wave = (nx * 8.0 - t).sin() * (ny * 4.0 + t * 0.35).cos();
+                        let band = (-(ny - 0.52 - (nx * 3.5 - t * 0.4).sin() * 0.16).powi(2) / 0.08).exp();
+                        let mut density = (0.38 + wave * 0.38) * band;
+                        if self.lens_alpha > 0.01 {
+                            let dist = ((x - self.smooth_mx).powi(2) + (y - self.smooth_my).powi(2)).sqrt();
+                            if dist < 170.0 {
+                                density += (1.0 - dist / 170.0) * 0.55 * self.lens_alpha;
+                            }
+                        }
+                        density = density.clamp(0.0, 1.0);
+                        if density < 0.22 {
+                            continue;
+                        }
+                        let gi = ((density * glyphs.len() as f32) as usize).min(glyphs.len() - 1);
+                        let ci = ((density * colors.len() as f32) as usize).min(colors.len() - 1);
+                        let mut buf = [0u8; 4];
+                        let s = glyphs[gi].encode_utf8(&mut buf);
+                        bg_painter.text(
+                            egui::pos2(x, y),
+                            egui::Align2::LEFT_TOP,
+                            s,
+                            egui::FontId::monospace(11.0),
+                            colors[ci],
+                        );
+                    }
+                }
+                ctx.request_repaint();
                 // Quiet top bar
                 ui.horizontal(|ui| {
                     ui.label(
@@ -1107,7 +1233,7 @@ impl eframe::App for BassBoostApp {
                                             }
                                         });
 
-                                    if MODES[self.selected_mode].suffix == "_8d_bass" {
+                                    if self.has_8d_selected() {
                                         ui.add_space(10.0);
                                         ui.horizontal(|ui| {
                                             ui.label(egui::RichText::new(self.t("Скорость 8D", "8D Speed")).size(12.0).color(text_secondary));
@@ -1213,8 +1339,33 @@ impl eframe::App for BassBoostApp {
                                         ui.label(egui::RichText::new(self.t("Режимы", "Presets")).size(13.0).color(text_secondary));
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                             ui.label(egui::RichText::new("38").size(12.0).color(text_muted));
+                                            ui.add_space(6.0);
+                                            let stack_lbl = if self.multi_mode {
+                                                self.t("Стек (до 3): ВКЛ", "Stack (max 3): ON")
+                                            } else {
+                                                self.t("+ Стек (до 3)", "+ Stack (max 3)")
+                                            };
+                                            if ui.selectable_label(self.multi_mode, stack_lbl).clicked() {
+                                                self.multi_mode = !self.multi_mode;
+                                                if !self.multi_mode && self.selected_modes.len() > 1 {
+                                                    self.selected_modes.truncate(1);
+                                                }
+                                            }
                                         });
                                     });
+                                    if self.selected_modes.len() > 1 {
+                                        ui.add_space(4.0);
+                                        let names: Vec<&str> = self
+                                            .selected_modes
+                                            .iter()
+                                            .map(|&i| MODES[i].label(self.lang).split(" — ").next().unwrap_or(""))
+                                            .collect();
+                                        ui.label(
+                                            egui::RichText::new(format!("{} {}", self.t("Микс:", "Mix:"), names.join(" + ")))
+                                                .size(12.0)
+                                                .color(accent),
+                                        );
+                                    }
                                     ui.add_space(8.0);
 
                                     let search_hint = self.t("Поиск", "Search");
@@ -1254,7 +1405,7 @@ impl eframe::App for BassBoostApp {
                                                     }
                                                 }
                                                 any_shown = true;
-                                                let is_sel = self.selected_mode == idx;
+                                                let is_sel = self.selected_modes.contains(&idx);
                                                 let (row_rect, row_resp) = ui.allocate_exact_size(
                                                     egui::vec2(row_w, 28.0),
                                                     egui::Sense::click(),
@@ -1303,7 +1454,17 @@ impl eframe::App for BassBoostApp {
                                                 );
 
                                                 if row_resp.clicked() {
-                                                    self.selected_mode = idx;
+                                                    if self.multi_mode {
+                                                        if let Some(pos) = self.selected_modes.iter().position(|&x| x == idx) {
+                                                            if self.selected_modes.len() > 1 {
+                                                                self.selected_modes.remove(pos);
+                                                            }
+                                                        } else if self.selected_modes.len() < 3 {
+                                                            self.selected_modes.push(idx);
+                                                        }
+                                                    } else {
+                                                        self.selected_modes = vec![idx];
+                                                    }
                                                 }
                                             }
                                             if !any_shown {
