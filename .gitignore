@@ -1,0 +1,12 @@
+/target/
+**/*.rs.bk
+*.exe
+*.pdb
+*.mp3
+*.flac
+*.wav
+*.ogg
+*.m4a
+*.aac
+*.opus
+*.wma
