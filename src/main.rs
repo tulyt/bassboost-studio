@@ -772,6 +772,7 @@ struct BassBoostApp {
     pan_8d: Pan8D,
     speed_8d: f32,
     drawn_8d: Vec<egui::Pos2>,
+    tempo_switches: u8,
     volume_level: u8,
     bass_level: u8,
     mode_search: String,
@@ -810,6 +811,7 @@ impl BassBoostApp {
             pan_8d: Pan8D::Loop,
             speed_8d: 0.25,
             drawn_8d: Vec::new(),
+            tempo_switches: 1,
             volume_level: 30,
             bass_level: 30,
             mode_search: String::new(),
@@ -873,6 +875,11 @@ impl BassBoostApp {
                         }
                     }
                     "multi_mode" => self.multi_mode = v == "true",
+                    "tempo_switches" => {
+                        if let Ok(val) = v.parse::<u8>() {
+                            self.tempo_switches = val.clamp(1, 8);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -898,7 +905,7 @@ impl BassBoostApp {
             .position(|&p| p == self.pan_8d)
             .unwrap_or(0);
         let data = format!(
-            "lang={}\ntheme={}\nformat={}\nvolume={}\nbass={}\nspeed_8d={:.2}\npan_8d={}\nmulti_mode={}\n",
+            "lang={}\ntheme={}\nformat={}\nvolume={}\nbass={}\nspeed_8d={:.2}\npan_8d={}\nmulti_mode={}\ntempo_switches={}\n",
             if self.lang == Lang::En { "en" } else { "ru" },
             self.theme.as_str(),
             fmt_idx,
@@ -906,7 +913,8 @@ impl BassBoostApp {
             self.bass_level,
             self.speed_8d,
             pan_idx,
-            self.multi_mode
+            self.multi_mode,
+            self.tempo_switches
         );
         let _ = std::fs::write(path, data);
     }
@@ -915,6 +923,13 @@ impl BassBoostApp {
         self.selected_modes
             .iter()
             .any(|&idx| MODES[idx].suffix == "_8d_bass")
+    }
+
+    fn has_tempo_ramp_selected(&self) -> bool {
+        self.selected_modes.iter().any(|&idx| {
+            let e = MODES[idx].filter_expr;
+            e == "DYNAMIC_SLOW_TO_FAST" || e == "DYNAMIC_FAST_TO_SLOW"
+        })
     }
 
     fn t(&self, ru: &'static str, en: &'static str) -> &'static str {
@@ -992,6 +1007,7 @@ impl BassBoostApp {
         let speed_8d = self.speed_8d;
         let pan_8d = self.pan_8d;
         let drawn_8d = self.drawn_8d.clone();
+        let tempo_switches = self.tempo_switches;
         let extra_bass_db = (self.bass_level as f32 - 30.0) * 0.6;
         let volume_db = (self.volume_level as f32 - 30.0) * 0.65;
 
@@ -1036,25 +1052,47 @@ impl BassBoostApp {
                     } else {
                         (false, pan_8d.build_filter(speed_8d))
                     }
-                } else if mode.filter_expr == "DYNAMIC_SLOW_TO_FAST" {
+                } else if mode.filter_expr == "DYNAMIC_SLOW_TO_FAST" || mode.filter_expr == "DYNAMIC_FAST_TO_SLOW" {
                     let dur = probe_duration(&ffmpeg, &input);
-                    let t1 = dur / 3.0;
-                    let t2 = (dur * 2.0) / 3.0;
-                    (
-                        true,
-                        format!(
-                            "[0:a]atrim=0:{t1:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.78,aresample=44100[a0];[0:a]atrim={t1:.2}:{t2:.2},asetpts=PTS-STARTPTS[a1];[0:a]atrim={t2:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.35,aresample=44100[a2];[a0][a1][a2]concat=n=3:v=0:a=1,bass=g=14:f=75:w=0.6,alimiter=limit=0.95"
-                        ),
-                    )
-                } else if mode.filter_expr == "DYNAMIC_FAST_TO_SLOW" {
-                    let dur = probe_duration(&ffmpeg, &input);
-                    let mid = dur / 2.0;
-                    (
-                        true,
-                        format!(
-                            "[0:a]atrim=0:{mid:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.30,aresample=44100[a0];[0:a]atrim={mid:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.75,aresample=44100[a1];[a0][a1]concat=n=2:v=0:a=1,bass=g=18:f=70:w=0.6,alimiter=limit=0.95"
-                        ),
-                    )
+                    let slow_first = mode.filter_expr == "DYNAMIC_SLOW_TO_FAST";
+                    if tempo_switches <= 1 && slow_first {
+                        let t1 = dur / 3.0;
+                        let t2 = (dur * 2.0) / 3.0;
+                        (
+                            true,
+                            format!(
+                                "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=3[ts0][ts1][ts2];[ts0]atrim=0:{t1:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.78,aresample=44100[ta0];[ts1]atrim={t1:.2}:{t2:.2},asetpts=PTS-STARTPTS[ta1];[ts2]atrim={t2:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.35,aresample=44100[ta2];[ta0][ta1][ta2]concat=n=3:v=0:a=1,bass=g=14:f=75:w=0.6,alimiter=limit=0.95"
+                            ),
+                        )
+                    } else {
+                        let n = (tempo_switches as usize + 1).clamp(2, 9);
+                        let split_labels: String = (0..n).map(|k| format!("[ts{k}]")).collect();
+                        let mut segs = Vec::with_capacity(n);
+                        let mut concat_in = String::new();
+                        for k in 0..n {
+                            let t_start = (dur * k as f64) / n as f64;
+                            let t_end = (dur * (k + 1) as f64) / n as f64;
+                            let is_slow = if slow_first { k % 2 == 0 } else { k % 2 == 1 };
+                            let rate = if is_slow { 0.78 } else { 1.32 };
+                            let trim = if k + 1 == n {
+                                format!("atrim={t_start:.2}")
+                            } else {
+                                format!("atrim={t_start:.2}:{t_end:.2}")
+                            };
+                            segs.push(format!(
+                                "[ts{k}]{trim},asetpts=PTS-STARTPTS,asetrate=44100*{rate},aresample=44100[ta{k}]"
+                            ));
+                            concat_in.push_str(&format!("[ta{k}]"));
+                        }
+                        let bass_g = if slow_first { 14 } else { 18 };
+                        (
+                            true,
+                            format!(
+                                "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit={n}{split_labels};{};{concat_in}concat=n={n}:v=0:a=1,bass=g={bass_g}:f=72:w=0.6,alimiter=limit=0.95",
+                                segs.join(";")
+                            ),
+                        )
+                    }
                 } else {
                     (mode.filter_flag == "-filter_complex", mode.filter_expr.to_owned())
                 };
@@ -1621,6 +1659,45 @@ impl eframe::App for BassBoostApp {
                                     ui.spacing_mut().slider_width = (ui.available_width() - 10.0).max(100.0);
                                     if ui.add(egui::Slider::new(&mut self.bass_level, 1..=60).show_value(false)).changed() {
                                         self.save_settings();
+                                    }
+
+                                    if self.has_tempo_ramp_selected() {
+                                        ui.add_space(8.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label(egui::RichText::new(self.t("Смены темпа", "Tempo switches")).size(12.0).color(text_secondary));
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                let lbl = if self.tempo_switches == 1 {
+                                                    self.t("1 раз (плавно)", "1x (ramp)").to_owned()
+                                                } else {
+                                                    format!("{}x", self.tempo_switches)
+                                                };
+                                                ui.label(egui::RichText::new(lbl).size(12.0).color(text_muted));
+                                            });
+                                        });
+                                        ui.spacing_mut().slider_width = (ui.available_width() - 10.0).max(100.0);
+                                        if ui.add(egui::Slider::new(&mut self.tempo_switches, 1..=8).show_value(false)).changed() {
+                                            self.save_settings();
+                                        }
+
+                                        // Animated MD3 Expressive wavy tempo indicator
+                                        let (wave_rect, _) = ui.allocate_exact_size(
+                                            egui::vec2(ui.available_width(), 32.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        let wp = ui.painter_at(wave_rect);
+                                        wp.rect_filled(wave_rect, egui::CornerRadius::same(12), well);
+                                        let pts_count = 48_usize;
+                                        let freq = self.tempo_switches as f32;
+                                        let phase = (ctx.input(|i| i.time) as f32) * (1.2 + freq * 0.45);
+                                        let mut wave_pts = Vec::with_capacity(pts_count);
+                                        for i in 0..pts_count {
+                                            let u = i as f32 / (pts_count - 1) as f32;
+                                            let x = wave_rect.left() + 10.0 + u * (wave_rect.width() - 20.0);
+                                            let amp = 7.0 * (0.35 + 0.65 * u);
+                                            let y = wave_rect.center().y + (u * std::f32::consts::TAU * freq - phase).sin() * amp;
+                                            wave_pts.push(egui::pos2(x, y));
+                                        }
+                                        wp.add(egui::Shape::line(wave_pts, egui::Stroke::new(2.5_f32, accent)));
                                     }
 
                                     if self.has_8d_selected() {
