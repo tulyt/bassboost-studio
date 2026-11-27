@@ -271,6 +271,48 @@ const MODES: &[Mode] = &[
         filter_flag: "-af",
         filter_expr: "bass=g=14:f=75:w=0.6,flanger=delay=4:depth=5:regen=40:speed=0.5,alimiter=limit=0.95",
     },
+    Mode {
+        label_ru: "33. 1-Bit Atari Noise — 1-битный дикий шум + бас",
+        label_en: "33. 1-Bit Atari Noise — extreme 1-bit crunch + bass",
+        suffix: "_1bit",
+        filter_flag: "-af",
+        filter_expr: "bass=g=18:f=85:w=0.6,acrusher=bits=1:samples=12,alimiter=limit=0.95",
+    },
+    Mode {
+        label_ru: "34. 2-Bit Crush Madness — 2-битный жёсткий кранч + бас",
+        label_en: "34. 2-Bit Crush Madness — 2-bit heavy crush + bass",
+        suffix: "_2bit",
+        filter_flag: "-af",
+        filter_expr: "bass=g=16:f=80:w=0.6,acrusher=bits=2:samples=10,alimiter=limit=0.95",
+    },
+    Mode {
+        label_ru: "35. 3-Bit Arcade Crunch — 3-битный аркадный звук + бас",
+        label_en: "35. 3-Bit Arcade Crunch — 3-bit arcade crunch + bass",
+        suffix: "_3bit",
+        filter_flag: "-af",
+        filter_expr: "bass=g=14:f=80:w=0.6,acrusher=bits=3:samples=8,alimiter=limit=0.95",
+    },
+    Mode {
+        label_ru: "36. 4-Bit GameBoy Bass — 4-битный ретро-чиптюн + бас",
+        label_en: "36. 4-Bit GameBoy Bass — 4-bit retro chiptune + bass",
+        suffix: "_4bit",
+        filter_flag: "-af",
+        filter_expr: "bass=g=14:f=80:w=0.6,acrusher=bits=4:samples=6,alimiter=limit=0.95",
+    },
+    Mode {
+        label_ru: "37. Slow -> Fast Ramp — сначала медленно, потом разгон",
+        label_en: "37. Slow -> Fast Ramp — starts slow, accelerates fast",
+        suffix: "_slow_to_fast",
+        filter_flag: "-filter_complex",
+        filter_expr: "DYNAMIC_SLOW_TO_FAST",
+    },
+    Mode {
+        label_ru: "38. Fast -> Slow Drop — сначала быстро, потом жёсткий слоуд",
+        label_en: "38. Fast -> Slow Drop — starts fast, drops into slowed",
+        suffix: "_fast_to_slow",
+        filter_flag: "-filter_complex",
+        filter_expr: "DYNAMIC_FAST_TO_SLOW",
+    },
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -306,15 +348,79 @@ impl Pan8D {
         }
     }
 
-    fn filter_expr(self) -> &'static str {
+    fn build_filter(&self, speed_hz: f32) -> String {
+        let hz = speed_hz.clamp(0.05, 2.0);
         match self {
-            Self::Loop => "bass=g=12:f=75:w=0.6,apulsator=hz=0.125:offset_l=0:offset_r=0.5,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95",
-            Self::LeftToRight => "bass=g=12:f=75:w=0.6,apulsator=hz=0.125:offset_l=0.25:offset_r=0.75,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95",
-            Self::RightToLeft => "bass=g=12:f=75:w=0.6,apulsator=hz=0.125:offset_l=0.75:offset_r=0.25,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95",
-            Self::LeftOnly => "bass=g=12:f=75:w=0.6,pan=stereo|c0=0.9*c0+0.4*c1|c1=0.2*c1,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95",
-            Self::RightOnly => "bass=g=12:f=75:w=0.6,pan=stereo|c0=0.2*c0|c1=0.9*c1+0.4*c0,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95",
+            Self::Loop => format!("bass=g=12:f=75:w=0.6,apulsator=hz={hz:.3}:offset_l=0:offset_r=0.5,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95"),
+            Self::LeftToRight => format!("bass=g=12:f=75:w=0.6,apulsator=hz={hz:.3}:offset_l=0.25:offset_r=0.75,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95"),
+            Self::RightToLeft => format!("bass=g=12:f=75:w=0.6,apulsator=hz={hz:.3}:offset_l=0.75:offset_r=0.25,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95"),
+            Self::LeftOnly => "bass=g=12:f=75:w=0.6,pan=stereo|c0=0.9*c0+0.4*c1|c1=0.2*c1,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95".to_owned(),
+            Self::RightOnly => "bass=g=12:f=75:w=0.6,pan=stereo|c0=0.2*c0|c1=0.9*c1+0.4*c0,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95".to_owned(),
         }
     }
+}
+
+fn build_drawn_8d_filter(points: &[egui::Pos2], speed_hz: f32) -> String {
+    let steps = 12_usize;
+    let hz = speed_hz.clamp(0.05, 2.0);
+    let mut gains_l = Vec::with_capacity(steps);
+    let mut gains_r = Vec::with_capacity(steps);
+
+    for i in 0..steps {
+        let idx = (i * points.len()) / steps;
+        let pt = points[idx.min(points.len() - 1)];
+        let x = pt.x.clamp(-1.0, 1.0); // -1 = left, +1 = right
+        let y = pt.y.clamp(-1.0, 1.0); // -1 = front, +1 = back (slightly softer)
+        let depth = 1.0 - (y.max(0.0) * 0.25);
+        let l = (0.55 - x * 0.45).clamp(0.08, 1.0) * depth;
+        let r = (0.55 + x * 0.45).clamp(0.08, 1.0) * depth;
+        gains_l.push(l);
+        gains_r.push(r);
+    }
+
+    fn build_piecewise(gains: &[f32], hz: f32) -> String {
+        let n = gains.len();
+        let mut expr = format!("{:.3}", gains[n - 1]);
+        for i in (0..n - 1).rev() {
+            let threshold = (i + 1) as f32 / n as f32;
+            expr = format!("if(lt(mod(t*{hz:.3},1),{threshold:.4}),{:.3},{expr})", gains[i]);
+        }
+        expr
+    }
+
+    let expr_l = build_piecewise(&gains_l, hz);
+    let expr_r = build_piecewise(&gains_r, hz);
+    format!(
+        "[0:a]asplit=2[l][r];[l]pan=mono|c0=c0,volume='{expr_l}':eval=frame[lo];[r]pan=mono|c0=c1,volume='{expr_r}':eval=frame[ro];[lo][ro]amerge=inputs=2,bass=g=12:f=75:w=0.6,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95"
+    )
+}
+
+fn probe_duration(ffmpeg: &std::path::Path, input: &std::path::Path) -> f64 {
+    let mut cmd = Command::new(ffmpeg);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+    let Ok(out) = cmd.arg("-i").arg(input).output() else {
+        return 60.0;
+    };
+    let text = String::from_utf8_lossy(&out.stderr);
+    for line in text.lines() {
+        if let Some(pos) = line.find("Duration:") {
+            let rest = line[pos + 9..].trim();
+            if let Some(end) = rest.find(',') {
+                let parts: Vec<&str> = rest[..end].trim().split(':').collect();
+                if parts.len() == 3 {
+                    let h: f64 = parts[0].parse().unwrap_or(0.0);
+                    let m: f64 = parts[1].parse().unwrap_or(0.0);
+                    let s: f64 = parts[2].parse().unwrap_or(0.0);
+                    let total = h * 3600.0 + m * 60.0 + s;
+                    if total > 1.5 {
+                        return total;
+                    }
+                }
+            }
+        }
+    }
+    60.0
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -499,6 +605,8 @@ struct BassBoostApp {
     selected_folder_idx: Option<usize>,
     selected_mode: usize,
     pan_8d: Pan8D,
+    speed_8d: f32,
+    drawn_8d: Vec<egui::Pos2>,
     mode_search: String,
     format: OutputFormat,
     status: String,
@@ -524,6 +632,8 @@ impl BassBoostApp {
             selected_folder_idx: None,
             selected_mode: 2,
             pan_8d: Pan8D::Loop,
+            speed_8d: 0.25,
+            drawn_8d: Vec::new(),
             mode_search: String::new(),
             format: OutputFormat::Mp3,
             status: "Перетащи трек в окно или выбери файл".to_owned(),
@@ -586,18 +696,18 @@ impl BassBoostApp {
         self.ffmpeg = Some(ffmpeg.clone());
 
         let mode = &MODES[self.selected_mode];
+        let suffix = mode.suffix;
+        let speed_8d = self.speed_8d;
+        let pan_8d = self.pan_8d;
+        let drawn_8d = self.drawn_8d.clone();
+        let base_flag = mode.filter_flag.to_owned();
+        let base_expr = mode.filter_expr.to_owned();
+
         let stem = input
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("output");
-        let output = input.with_file_name(format!("{}{}.{}", stem, mode.suffix, self.format.ext()));
-
-        let filter_flag = mode.filter_flag.to_owned();
-        let filter_expr = if mode.suffix == "_8d_bass" {
-            self.pan_8d.filter_expr().to_owned()
-        } else {
-            mode.filter_expr.to_owned()
-        };
+        let output = input.with_file_name(format!("{}{}.{}", stem, suffix, self.format.ext()));
         let codec_args: Vec<String> = self
             .format
             .codec_args()
@@ -613,6 +723,35 @@ impl BassBoostApp {
 
         let ctx_clone = ctx.clone();
         thread::spawn(move || {
+            let (filter_flag, filter_expr) = if suffix == "_8d_bass" {
+                if drawn_8d.len() >= 2 {
+                    ("-filter_complex".to_owned(), build_drawn_8d_filter(&drawn_8d, speed_8d))
+                } else {
+                    ("-af".to_owned(), pan_8d.build_filter(speed_8d))
+                }
+            } else if base_expr == "DYNAMIC_SLOW_TO_FAST" {
+                let dur = probe_duration(&ffmpeg, &input);
+                let t1 = dur / 3.0;
+                let t2 = (dur * 2.0) / 3.0;
+                (
+                    "-filter_complex".to_owned(),
+                    format!(
+                        "[0:a]atrim=0:{t1:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.78,aresample=44100[a0];[0:a]atrim={t1:.2}:{t2:.2},asetpts=PTS-STARTPTS[a1];[0:a]atrim={t2:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.35,aresample=44100[a2];[a0][a1][a2]concat=n=3:v=0:a=1,bass=g=14:f=75:w=0.6,alimiter=limit=0.95"
+                    ),
+                )
+            } else if base_expr == "DYNAMIC_FAST_TO_SLOW" {
+                let dur = probe_duration(&ffmpeg, &input);
+                let mid = dur / 2.0;
+                (
+                    "-filter_complex".to_owned(),
+                    format!(
+                        "[0:a]atrim=0:{mid:.2},asetpts=PTS-STARTPTS,asetrate=44100*1.30,aresample=44100[a0];[0:a]atrim={mid:.2},asetpts=PTS-STARTPTS,asetrate=44100*0.75,aresample=44100[a1];[a0][a1]concat=n=2:v=0:a=1,bass=g=18:f=70:w=0.6,alimiter=limit=0.95"
+                    ),
+                )
+            } else {
+                (base_flag, base_expr)
+            };
+
             let mut cmd = Command::new(&ffmpeg);
             #[cfg(target_os = "windows")]
             cmd.creation_flags(0x08000000);
@@ -897,18 +1036,72 @@ impl eframe::App for BassBoostApp {
 
                                     if MODES[self.selected_mode].suffix == "_8d_bass" {
                                         ui.add_space(10.0);
-                                        ui.label(egui::RichText::new(self.t("Сторона 8D", "8D Direction")).size(13.0).color(text_secondary));
+                                        ui.horizontal(|ui| {
+                                            ui.label(egui::RichText::new(self.t("Скорость 8D", "8D Speed")).size(12.0).color(text_secondary));
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                ui.label(egui::RichText::new(format!("{:.2} Hz", self.speed_8d)).size(12.0).color(text_muted));
+                                            });
+                                        });
+                                        ui.add(egui::Slider::new(&mut self.speed_8d, 0.05_f32..=1.50_f32).show_value(false));
+
                                         ui.add_space(6.0);
-                                        let pan_label = self.pan_8d.label(self.lang);
-                                        egui::ComboBox::from_id_salt("pan_8d_dir")
-                                            .selected_text(pan_label)
-                                            .width(ui.available_width())
-                                            .truncate()
-                                            .show_ui(ui, |ui| {
-                                                for &p in Pan8D::ALL {
-                                                    ui.selectable_value(&mut self.pan_8d, p, p.label(self.lang));
+                                        ui.horizontal(|ui| {
+                                            ui.label(egui::RichText::new(self.t("Нарисуй путь звука", "Draw 8D path")).size(12.0).color(text_secondary));
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                if !self.drawn_8d.is_empty() && ui.small_button(self.t("Сброс", "Clear")).clicked() {
+                                                    self.drawn_8d.clear();
                                                 }
                                             });
+                                        });
+                                        let (pad_rect, pad_resp) = ui.allocate_exact_size(
+                                            egui::vec2(ui.available_width(), 78.0),
+                                            egui::Sense::click_and_drag(),
+                                        );
+                                        let p = ui.painter_at(pad_rect);
+                                        p.rect_filled(pad_rect, egui::CornerRadius::same(6), well);
+                                        p.rect_stroke(pad_rect, egui::CornerRadius::same(6), egui::Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+                                        p.circle_stroke(pad_rect.center(), 10.0, egui::Stroke::new(1.0_f32, text_muted));
+                                        p.text(pad_rect.left_center() + egui::vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, "L", egui::FontId::proportional(11.0), text_muted);
+                                        p.text(pad_rect.right_center() - egui::vec2(6.0, 0.0), egui::Align2::RIGHT_CENTER, "R", egui::FontId::proportional(11.0), text_muted);
+
+                                        if pad_resp.drag_started() {
+                                            self.drawn_8d.clear();
+                                        }
+                                        if pad_resp.dragged() || pad_resp.clicked() {
+                                            if let Some(pos) = pad_resp.interact_pointer_pos() {
+                                                let nx = ((pos.x - pad_rect.center().x) / (pad_rect.width() * 0.5)).clamp(-1.0, 1.0);
+                                                let ny = ((pos.y - pad_rect.center().y) / (pad_rect.height() * 0.5)).clamp(-1.0, 1.0);
+                                                let norm = egui::pos2(nx, ny);
+                                                if self.drawn_8d.last().map(|last| last.distance(norm) > 0.04).unwrap_or(true) {
+                                                    self.drawn_8d.push(norm);
+                                                }
+                                            }
+                                        }
+                                        if self.drawn_8d.len() >= 2 {
+                                            let screen_pts: Vec<egui::Pos2> = self
+                                                .drawn_8d
+                                                .iter()
+                                                .map(|pt| {
+                                                    egui::pos2(
+                                                        pad_rect.center().x + pt.x * (pad_rect.width() * 0.5),
+                                                        pad_rect.center().y + pt.y * (pad_rect.height() * 0.5),
+                                                    )
+                                                })
+                                                .collect();
+                                            p.add(egui::Shape::line(screen_pts, egui::Stroke::new(2.0_f32, accent)));
+                                        } else {
+                                            let pan_label = self.pan_8d.label(self.lang);
+                                            ui.add_space(4.0);
+                                            egui::ComboBox::from_id_salt("pan_8d_dir")
+                                                .selected_text(pan_label)
+                                                .width(ui.available_width())
+                                                .truncate()
+                                                .show_ui(ui, |ui| {
+                                                    for &p in Pan8D::ALL {
+                                                        ui.selectable_value(&mut self.pan_8d, p, p.label(self.lang));
+                                                    }
+                                                });
+                                        }
                                     }
                                 });
 
@@ -1000,7 +1193,7 @@ impl eframe::App for BassBoostApp {
                                     ui.horizontal(|ui| {
                                         ui.label(egui::RichText::new(self.t("Режимы", "Presets")).size(13.0).color(text_secondary));
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            ui.label(egui::RichText::new("32").size(12.0).color(text_muted));
+                                            ui.label(egui::RichText::new("38").size(12.0).color(text_muted));
                                         });
                                     });
                                     ui.add_space(8.0);
