@@ -1503,6 +1503,55 @@ impl eframe::App for BassBoostApp {
         visuals.widgets.active.corner_radius = egui::CornerRadius::same(12);
         ctx.set_visuals(visuals);
 
+        // Small bottom arrow handle to toggle the slide-out player
+        egui::TopBottomPanel::bottom("player_handle")
+            .exact_height(22.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(bar_bg)
+                    .stroke(egui::Stroke::NONE)
+                    .inner_margin(egui::Margin::symmetric(0, 2)),
+            )
+            .show(ctx, |ui| {
+                ui.centered_and_justified(|ui| {
+                    let arrow = if self.player_open { "▼" } else { "▲" };
+                    let tip = if self.player_open {
+                        self.t("Скрыть плеер", "Hide player")
+                    } else {
+                        self.t("Открыть плеер", "Open player")
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(arrow).size(11.0).color(if self.player_open {
+                                    on_secondary_container
+                                } else {
+                                    text_secondary
+                                }),
+                            )
+                            .fill(if self.player_open { secondary_container } else { well })
+                            .corner_radius(egui::CornerRadius::same(9))
+                            .min_size(egui::vec2(48.0, 16.0)),
+                        )
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
+                        self.player_open = !self.player_open;
+                        if self.player_open && self.loaded_track.is_none() {
+                            if let Some(out) = self.last_output.clone().filter(|p| p.is_file()) {
+                                self.load_into_player(out, ctx);
+                            } else {
+                                let raw = self.input_path.trim().trim_matches('"');
+                                let p = PathBuf::from(raw);
+                                if p.is_file() {
+                                    self.load_into_player(p, ctx);
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+
         egui::TopBottomPanel::bottom("action_bar")
             .frame(
                 egui::Frame::new()
@@ -1659,43 +1708,11 @@ impl eframe::App for BassBoostApp {
                         )
                         .truncate(),
                     );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let arrow = if self.player_open { "▼" } else { "▲" };
-                        let player_lbl = format!("{} {}", arrow, self.t("Плеер", "Player"));
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new(player_lbl).size(13.0).color(if self.player_open {
-                                        on_secondary_container
-                                    } else {
-                                        text_primary
-                                    }),
-                                )
-                                .fill(if self.player_open { secondary_container } else { well })
-                                .corner_radius(egui::CornerRadius::same(12))
-                                .min_size(egui::vec2(96.0, 38.0)),
-                            )
-                            .clicked()
-                        {
-                            self.player_open = !self.player_open;
-                            if self.player_open && self.loaded_track.is_none() {
-                                if let Some(out) = self.last_output.clone().filter(|p| p.is_file()) {
-                                    self.load_into_player(out, ctx);
-                                } else {
-                                    let raw = self.input_path.trim().trim_matches('"');
-                                    let p = PathBuf::from(raw);
-                                    if p.is_file() {
-                                        self.load_into_player(p, ctx);
-                                    }
-                                }
-                            }
-                        }
-                    });
                 });
             });
 
         if self.player_anim > 0.01 {
-            let drawer_h = 104.0 * self.player_anim;
+            let drawer_h = 128.0 * self.player_anim;
             egui::TopBottomPanel::bottom("player_drawer")
                 .exact_height(drawer_h)
                 .frame(
@@ -1781,29 +1798,64 @@ impl eframe::App for BassBoostApp {
 
                         ui.add_space(12.0);
 
-                        // Center: Beat-reactive 28-bar visualizer + Seek bar
-                        let center_w = (ui.available_width() - 115.0).max(120.0);
+                        // Center: Circular beat-reactive visualizer + Seek bar
+                        let center_w = (ui.available_width() - 115.0).max(140.0);
                         ui.vertical(|ui| {
                             ui.set_width(center_w);
                             let (vis_rect, _) = ui.allocate_exact_size(
-                                egui::vec2(center_w, 52.0),
+                                egui::vec2(center_w, 78.0),
                                 egui::Sense::hover(),
                             );
                             let vp = ui.painter_at(vis_rect);
-                            vp.rect_filled(vis_rect, egui::CornerRadius::same(12), well);
+                            let center = vis_rect.center();
+                            let avg_energy =
+                                self.bars.iter().sum::<f32>() / self.bars.len().max(1) as f32;
+                            let beat_pulse = ((avg_energy - 0.06) / 0.94).clamp(0.0, 1.0);
+                            let base_r = 16.0 + beat_pulse * 6.0;
+
+                            // Soft outer beat glow ring
+                            let glow_col = egui::Color32::from_rgba_unmultiplied(
+                                accent.r(),
+                                accent.g(),
+                                accent.b(),
+                                (24.0 + beat_pulse * 70.0) as u8,
+                            );
+                            vp.circle_filled(center, base_r + 12.0 + beat_pulse * 9.0, glow_col);
+
+                            // Radial beat bars around the circle
                             let count = self.bars.len();
-                            let pad_x = 10.0_f32;
-                            let usable_w = (vis_rect.width() - pad_x * 2.0).max(20.0);
-                            let step = usable_w / count as f32;
-                            let bar_w = (step * 0.62).max(2.0);
+                            let rot = if self.is_playing {
+                                (now_p as f32) * 0.45
+                            } else {
+                                0.0
+                            };
                             for (i, &val) in self.bars.iter().enumerate() {
-                                let h = (vis_rect.height() - 12.0) * val;
-                                let x = vis_rect.left() + pad_x + i as f32 * step;
-                                let y = vis_rect.bottom() - 6.0 - h;
-                                let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(bar_w, h));
-                                let col = if val > 0.65 { accent } else { secondary_container };
-                                vp.rect_filled(r, egui::CornerRadius::same(3), col);
+                                let angle = (i as f32 / count as f32) * std::f32::consts::TAU
+                                    - std::f32::consts::FRAC_PI_2
+                                    + rot;
+                                let (sin_a, cos_a) = angle.sin_cos();
+                                let inner_r = base_r + 2.0;
+                                let outer_r = inner_r + 3.0 + val * 15.0;
+                                let p1 = egui::pos2(center.x + cos_a * inner_r, center.y + sin_a * inner_r);
+                                let p2 = egui::pos2(center.x + cos_a * outer_r, center.y + sin_a * outer_r);
+                                let col = if val > 0.55 { accent } else { secondary_container };
+                                vp.line_segment([p1, p2], egui::Stroke::new(2.4, col));
                             }
+
+                            // Pulsing inner circle
+                            vp.circle_filled(center, base_r, well);
+                            vp.circle_stroke(
+                                center,
+                                base_r,
+                                egui::Stroke::new(2.0 + beat_pulse * 1.5, accent),
+                            );
+                            let core_col = egui::Color32::from_rgba_unmultiplied(
+                                accent.r(),
+                                accent.g(),
+                                accent.b(),
+                                (90.0 + beat_pulse * 155.0) as u8,
+                            );
+                            vp.circle_filled(center, (base_r * 0.52).max(5.0), core_col);
 
                             let dur = self.loaded_track.as_ref().map(|t| t.duration).unwrap_or(1.0).max(1.0);
                             let mut pos = self.play_pos.clamp(0.0, dur);
@@ -2389,180 +2441,8 @@ impl eframe::App for BassBoostApp {
                                 });
                         },
                     );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let arrow = if self.player_open { "▼" } else { "▲" };
-                        let player_lbl = format!("{} {}", arrow, self.t("Плеер", "Player"));
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new(player_lbl).size(13.0).color(if self.player_open {
-                                        on_secondary_container
-                                    } else {
-                                        text_primary
-                                    }),
-                                )
-                                .fill(if self.player_open { secondary_container } else { well })
-                                .corner_radius(egui::CornerRadius::same(12))
-                                .min_size(egui::vec2(96.0, 38.0)),
-                            )
-                            .clicked()
-                        {
-                            self.player_open = !self.player_open;
-                            if self.player_open && self.loaded_track.is_none() {
-                                if let Some(out) = self.last_output.clone().filter(|p| p.is_file()) {
-                                    self.load_into_player(out, ctx);
-                                } else {
-                                    let raw = self.input_path.trim().trim_matches('"');
-                                    let p = PathBuf::from(raw);
-                                    if p.is_file() {
-                                        self.load_into_player(p, ctx);
-                                    }
-                                }
-                            }
-                        }
-                    });
                 });
             });
-
-        if self.player_anim > 0.01 {
-            let drawer_h = 104.0 * self.player_anim;
-            egui::TopBottomPanel::bottom("player_drawer")
-                .exact_height(drawer_h)
-                .frame(
-                    egui::Frame::new()
-                        .fill(surface)
-                        .stroke(egui::Stroke::NONE)
-                        .inner_margin(egui::Margin::symmetric(24, 10)),
-                )
-                .show(ctx, |ui| {
-                    if self.player_anim < 0.45 {
-                        return;
-                    }
-                    ui.horizontal(|ui| {
-                        // Left controls: Play/Pause + source buttons
-                        let play_icon = if self.is_playing { "❚❚" } else { "▶" };
-                        if ui
-                            .add(
-                                egui::Button::new(egui::RichText::new(play_icon).size(15.0).color(on_primary))
-                                    .fill(accent)
-                                    .corner_radius(egui::CornerRadius::same(12))
-                                    .min_size(egui::vec2(44.0, 44.0)),
-                            )
-                            .clicked()
-                        {
-                            if self.is_playing {
-                                if let Some(s) = &self.sink {
-                                    s.pause();
-                                }
-                                self.is_playing = false;
-                            } else if let Some(s) = &self.sink {
-                                s.play();
-                                self.is_playing = true;
-                            } else if self.loaded_track.is_some() {
-                                self.start_sink_for_loaded(self.play_pos);
-                            } else {
-                                let raw = self.input_path.trim().trim_matches('"');
-                                let p = PathBuf::from(raw);
-                                if p.is_file() {
-                                    self.load_into_player(p, ctx);
-                                }
-                            }
-                        }
-
-                        ui.vertical(|ui| {
-                            ui.set_width(140.0);
-                            let track_name = self
-                                .loaded_track
-                                .as_ref()
-                                .and_then(|t| t.path.file_name())
-                                .and_then(|s| s.to_str())
-                                .unwrap_or(self.t("Трек не загружен", "No track loaded"));
-                            ui.add(
-                                egui::Label::new(egui::RichText::new(track_name).size(12.0).color(text_primary))
-                                    .truncate(),
-                            );
-                            ui.horizontal(|ui| {
-                                if ui.small_button(self.t("Ориг", "Orig")).clicked() {
-                                    let p = PathBuf::from(self.input_path.trim().trim_matches('"'));
-                                    if p.is_file() {
-                                        self.load_into_player(p, ctx);
-                                    }
-                                }
-                                if let Some(out) = self.last_output.clone().filter(|p| p.is_file()) {
-                                    if ui.small_button(self.t("Готов", "Out")).clicked() {
-                                        self.load_into_player(out, ctx);
-                                    }
-                                }
-                            });
-                            let dur = self.loaded_track.as_ref().map(|t| t.duration).unwrap_or(0.0);
-                            let cur = self.play_pos.min(dur);
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{:02}:{:02} / {:02}:{:02}",
-                                    (cur as u32) / 60,
-                                    (cur as u32) % 60,
-                                    (dur as u32) / 60,
-                                    (dur as u32) % 60
-                                ))
-                                .size(11.0)
-                                .color(text_muted),
-                            );
-                        });
-
-                        ui.add_space(12.0);
-
-                        // Center: Beat-reactive 28-bar visualizer + Seek bar
-                        let center_w = (ui.available_width() - 115.0).max(120.0);
-                        ui.vertical(|ui| {
-                            ui.set_width(center_w);
-                            let (vis_rect, _) = ui.allocate_exact_size(
-                                egui::vec2(center_w, 52.0),
-                                egui::Sense::hover(),
-                            );
-                            let vp = ui.painter_at(vis_rect);
-                            vp.rect_filled(vis_rect, egui::CornerRadius::same(12), well);
-                            let count = self.bars.len();
-                            let pad_x = 10.0_f32;
-                            let usable_w = (vis_rect.width() - pad_x * 2.0).max(20.0);
-                            let step = usable_w / count as f32;
-                            let bar_w = (step * 0.62).max(2.0);
-                            for (i, &val) in self.bars.iter().enumerate() {
-                                let h = (vis_rect.height() - 12.0) * val;
-                                let x = vis_rect.left() + pad_x + i as f32 * step;
-                                let y = vis_rect.bottom() - 6.0 - h;
-                                let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(bar_w, h));
-                                let col = if val > 0.65 { accent } else { secondary_container };
-                                vp.rect_filled(r, egui::CornerRadius::same(3), col);
-                            }
-
-                            let dur = self.loaded_track.as_ref().map(|t| t.duration).unwrap_or(1.0).max(1.0);
-                            let mut pos = self.play_pos.clamp(0.0, dur);
-                            ui.spacing_mut().slider_width = (center_w - 10.0).max(80.0);
-                            if ui.add(egui::Slider::new(&mut pos, 0.0..=dur).show_value(false)).changed() {
-                                self.start_sink_for_loaded(pos);
-                            }
-                        });
-
-                        ui.add_space(10.0);
-
-                        // Right: Player volume
-                        ui.vertical(|ui| {
-                            ui.set_width(90.0);
-                            ui.label(
-                                egui::RichText::new(format!("{} {}%", self.t("Звук", "Vol"), (self.player_vol * 100.0) as u32))
-                                    .size(11.0)
-                                    .color(text_secondary),
-                            );
-                            ui.spacing_mut().slider_width = 82.0;
-                            if ui.add(egui::Slider::new(&mut self.player_vol, 0.0..=1.0).show_value(false)).changed() {
-                                if let Some(s) = &self.sink {
-                                    s.set_volume(self.player_vol);
-                                }
-                            }
-                        });
-                    });
-                });
-        }
 
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let painter = ctx.layer_painter(egui::LayerId::new(
