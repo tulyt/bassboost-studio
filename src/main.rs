@@ -873,7 +873,7 @@ impl eframe::App for BassBoostApp {
                             let query = self.mode_search.trim().to_lowercase();
                             let words: Vec<&str> = query.split_whitespace().collect();
                             egui::ScrollArea::vertical()
-                                .max_height(292.0)
+                                .max_height(380.0)
                                 .show(ui, |ui| {
                                     let mut any_shown = false;
                                     for (idx, mode) in MODES.iter().enumerate() {
@@ -890,26 +890,39 @@ impl eframe::App for BassBoostApp {
                                         }
                                         any_shown = true;
                                         let is_sel = self.selected_mode == idx;
-                                        let row_resp = ui.add_sized(
-                                            [ui.available_width(), 28.0],
-                                            egui::Button::new(
-                                                egui::RichText::new(label).size(13.0).color(if is_sel {
-                                                    text_primary
-                                                } else {
-                                                    text_secondary
-                                                }),
-                                            )
-                                            .fill(if is_sel {
+                                        let (row_rect, row_resp) = ui.allocate_exact_size(
+                                            egui::vec2(ui.available_width(), 28.0),
+                                            egui::Sense::click(),
+                                        );
+                                        if is_sel || row_resp.hovered() {
+                                            let fill = if is_sel {
                                                 egui::Color32::from_rgb(40, 42, 50)
                                             } else {
-                                                egui::Color32::TRANSPARENT
-                                            })
-                                            .stroke(if is_sel {
-                                                egui::Stroke::new(1.0_f32, accent)
-                                            } else {
-                                                egui::Stroke::NONE
-                                            })
-                                            .corner_radius(egui::CornerRadius::same(6)),
+                                                egui::Color32::from_rgb(34, 34, 39)
+                                            };
+                                            ui.painter().rect_filled(
+                                                row_rect,
+                                                egui::CornerRadius::same(6),
+                                                fill,
+                                            );
+                                        }
+                                        if is_sel {
+                                            let bar = egui::Rect::from_min_size(
+                                                row_rect.left_top() + egui::vec2(0.0, 5.0),
+                                                egui::vec2(3.0, row_rect.height() - 10.0),
+                                            );
+                                            ui.painter().rect_filled(
+                                                bar,
+                                                egui::CornerRadius::same(2),
+                                                accent,
+                                            );
+                                        }
+                                        ui.painter().text(
+                                            egui::pos2(row_rect.left() + 10.0, row_rect.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            label,
+                                            egui::FontId::proportional(13.0),
+                                            if is_sel { text_primary } else { text_secondary },
                                         );
                                         if row_resp.clicked() {
                                             self.selected_mode = idx;
@@ -922,22 +935,6 @@ impl eframe::App for BassBoostApp {
                                                 .color(text_muted),
                                         );
                                     }
-                                });
-
-                            ui.add_space(12.0);
-                            let active_mode = &MODES[self.selected_mode];
-                            egui::Frame::new()
-                                .fill(well)
-                                .stroke(egui::Stroke::new(1.0_f32, border))
-                                .corner_radius(egui::CornerRadius::same(8))
-                                .inner_margin(egui::Margin::same(10))
-                                .show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    ui.label(
-                                        egui::RichText::new(format!("{} {}", active_mode.filter_flag, active_mode.filter_expr))
-                                            .font(egui::FontId::monospace(11.0))
-                                            .color(text_muted),
-                                    );
                                 });
                         });
                 });
