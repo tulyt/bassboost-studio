@@ -29,6 +29,75 @@ enum Lang {
     En,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Md3Theme {
+    Lilac,
+    Ocean,
+    Mint,
+    Peach,
+    Gold,
+}
+
+impl Md3Theme {
+    const ALL: &[Self] = &[Self::Lilac, Self::Ocean, Self::Mint, Self::Peach, Self::Gold];
+
+    fn colors(self) -> (egui::Color32, egui::Color32, egui::Color32, egui::Color32, egui::Color32, egui::Color32, egui::Color32, egui::Color32) {
+        // (bg, surface, well, bar_bg, accent, on_primary, secondary_container, on_secondary_container)
+        match self {
+            Self::Lilac => (
+                egui::Color32::from_rgb(20, 18, 24),
+                egui::Color32::from_rgb(33, 31, 38),
+                egui::Color32::from_rgb(43, 41, 48),
+                egui::Color32::from_rgb(29, 27, 32),
+                egui::Color32::from_rgb(208, 188, 255),
+                egui::Color32::from_rgb(56, 30, 114),
+                egui::Color32::from_rgb(74, 68, 88),
+                egui::Color32::from_rgb(232, 222, 248),
+            ),
+            Self::Ocean => (
+                egui::Color32::from_rgb(17, 19, 24),
+                egui::Color32::from_rgb(29, 32, 38),
+                egui::Color32::from_rgb(40, 42, 49),
+                egui::Color32::from_rgb(25, 28, 34),
+                egui::Color32::from_rgb(168, 199, 250),
+                egui::Color32::from_rgb(6, 46, 111),
+                egui::Color32::from_rgb(0, 74, 119),
+                egui::Color32::from_rgb(211, 227, 253),
+            ),
+            Self::Mint => (
+                egui::Color32::from_rgb(16, 20, 18),
+                egui::Color32::from_rgb(28, 33, 30),
+                egui::Color32::from_rgb(38, 43, 40),
+                egui::Color32::from_rgb(24, 29, 26),
+                egui::Color32::from_rgb(166, 242, 209),
+                egui::Color32::from_rgb(0, 56, 38),
+                egui::Color32::from_rgb(33, 81, 63),
+                egui::Color32::from_rgb(194, 247, 222),
+            ),
+            Self::Peach => (
+                egui::Color32::from_rgb(24, 18, 17),
+                egui::Color32::from_rgb(37, 29, 28),
+                egui::Color32::from_rgb(48, 39, 37),
+                egui::Color32::from_rgb(32, 25, 24),
+                egui::Color32::from_rgb(255, 180, 171),
+                egui::Color32::from_rgb(105, 0, 5),
+                egui::Color32::from_rgb(92, 63, 59),
+                egui::Color32::from_rgb(255, 218, 214),
+            ),
+            Self::Gold => (
+                egui::Color32::from_rgb(21, 19, 14),
+                egui::Color32::from_rgb(34, 31, 24),
+                egui::Color32::from_rgb(45, 41, 32),
+                egui::Color32::from_rgb(29, 26, 20),
+                egui::Color32::from_rgb(242, 201, 76),
+                egui::Color32::from_rgb(63, 46, 0),
+                egui::Color32::from_rgb(82, 68, 32),
+                egui::Color32::from_rgb(255, 234, 179),
+            ),
+        }
+    }
+}
+
 struct Mode {
     label_ru: &'static str,
     label_en: &'static str,
@@ -312,6 +381,48 @@ const MODES: &[Mode] = &[
         suffix: "_fast_to_slow",
         filter_flag: "-filter_complex",
         filter_expr: "DYNAMIC_FAST_TO_SLOW",
+    },
+    Mode {
+        label_ru: "39. Warm Analog Bass — тёплый аналоговый саб 60 Гц",
+        label_en: "39. Warm Analog Bass — warm analog 60Hz sub",
+        suffix: "_warm_analog",
+        filter_flag: "-filter_complex",
+        filter_expr: "[0:a]asplit=2[low][high];[low]lowpass=f=120,bass=g=14:f=60:w=0.5,asoftclip=type=atan,volume=2dB[b];[high]highpass=f=120[h];[b][h]amix=inputs=2:normalize=0,alimiter=limit=0.96",
+    },
+    Mode {
+        label_ru: "40. Car Audio 38Hz — автозвук с глубоким пиком 38 Гц",
+        label_en: "40. Car Audio 38Hz — deep 38Hz car subwoofer",
+        suffix: "_car_38hz",
+        filter_flag: "-filter_complex",
+        filter_expr: "[0:a]asplit=2[low][high];[low]lowpass=f=95,bass=g=20:f=38:w=0.5,asoftclip=type=tanh,volume=4dB[b];[high]highpass=f=95[h];[b][h]amix=inputs=2:normalize=0,alimiter=limit=0.97",
+    },
+    Mode {
+        label_ru: "41. Studio Punchy Kick — чёткий плотный удар 90 Гц",
+        label_en: "41. Studio Punchy Kick — tight 90Hz kick punch",
+        suffix: "_punchy_kick",
+        filter_flag: "-filter_complex",
+        filter_expr: "[0:a]asplit=2[low][high];[low]lowpass=f=160,bass=g=15:f=90:w=0.6,acompressor=threshold=-14dB:ratio=3:attack=5:release=60[b];[high]highpass=f=160[h];[b][h]amix=inputs=2:normalize=0,alimiter=limit=0.96",
+    },
+    Mode {
+        label_ru: "42. Deep House Groove — мягкий качающий хаус-бас 65 Гц",
+        label_en: "42. Deep House Groove — smooth 65Hz house bass",
+        suffix: "_deep_house",
+        filter_flag: "-filter_complex",
+        filter_expr: "[0:a]asplit=2[low][high];[low]lowpass=f=130,bass=g=16:f=65:w=0.5,asoftclip=type=cubic,volume=3dB[b];[high]highpass=f=130,treble=g=2:f=7000[h];[b][h]amix=inputs=2:normalize=0,alimiter=limit=0.96",
+    },
+    Mode {
+        label_ru: "43. Tight Sub + Air — сфокусированный саб 50 Гц + воздух",
+        label_en: "43. Tight Sub + Air — focused 50Hz sub + airy highs",
+        suffix: "_tight_sub",
+        filter_flag: "-filter_complex",
+        filter_expr: "[0:a]asplit=2[low][high];[low]lowpass=f=100,bass=g=17:f=50:w=0.5,alimiter=limit=0.92[b];[high]highpass=f=100,treble=g=3:f=10000[h];[b][h]amix=inputs=2:normalize=0,alimiter=limit=0.96",
+    },
+    Mode {
+        label_ru: "44. Night Drive Bass — мягкий ночной бас для наушников",
+        label_en: "44. Night Drive Bass — smooth late-night headphone bass",
+        suffix: "_night_drive",
+        filter_flag: "-af",
+        filter_expr: "bass=g=11:f=68:w=0.6,treble=g=-2:f=8000,alimiter=limit=0.95",
     },
 ];
 
@@ -599,6 +710,7 @@ fn scan_exe_folder() -> Vec<PathBuf> {
 
 struct BassBoostApp {
     lang: Lang,
+    theme: Md3Theme,
     ffmpeg: Option<PathBuf>,
     input_path: String,
     folder_tracks: Vec<PathBuf>,
@@ -608,16 +720,14 @@ struct BassBoostApp {
     pan_8d: Pan8D,
     speed_8d: f32,
     drawn_8d: Vec<egui::Pos2>,
+    volume_level: u8,
+    bass_level: u8,
     mode_search: String,
     format: OutputFormat,
     status: String,
     is_processing: bool,
     last_output: Option<PathBuf>,
     rx: Option<Receiver<Result<PathBuf, String>>>,
-    smooth_mx: f32,
-    smooth_my: f32,
-    lens_alpha: f32,
-    last_time: f64,
 }
 
 impl BassBoostApp {
@@ -631,6 +741,7 @@ impl BassBoostApp {
 
         Self {
             lang: Lang::Ru,
+            theme: Md3Theme::Lilac,
             ffmpeg: find_ffmpeg(),
             input_path: initial_path,
             folder_tracks,
@@ -640,16 +751,14 @@ impl BassBoostApp {
             pan_8d: Pan8D::Loop,
             speed_8d: 0.25,
             drawn_8d: Vec::new(),
+            volume_level: 30,
+            bass_level: 30,
             mode_search: String::new(),
             format: OutputFormat::Mp3,
             status: "Перетащи трек в окно или выбери файл".to_owned(),
             is_processing: false,
             last_output: None,
             rx: None,
-            smooth_mx: 400.0,
-            smooth_my: 280.0,
-            lens_alpha: 0.0,
-            last_time: 0.0,
         }
     }
 
@@ -734,6 +843,8 @@ impl BassBoostApp {
         let speed_8d = self.speed_8d;
         let pan_8d = self.pan_8d;
         let drawn_8d = self.drawn_8d.clone();
+        let extra_bass_db = (self.bass_level as f32 - 30.0) * 0.6;
+        let volume_db = (self.volume_level as f32 - 30.0) * 0.65;
 
         let stem = input
             .file_stem()
@@ -808,6 +919,18 @@ impl BassBoostApp {
                 } else {
                     stages.push(format!("{in_label}{raw_expr}{out_label}"));
                 }
+            }
+
+            let mut post_filters: Vec<String> = Vec::new();
+            if extra_bass_db.abs() > 0.2 {
+                post_filters.push(format!("bass=g={extra_bass_db:.1}:f=75:w=0.6"));
+            }
+            if volume_db.abs() > 0.2 {
+                post_filters.push(format!("volume={volume_db:.1}dB"));
+            }
+            if !post_filters.is_empty() {
+                let last_idx = stages.len() - 1;
+                stages[last_idx] = format!("{},{}", stages[last_idx], post_filters.join(","));
             }
 
             let filter_flag = "-filter_complex".to_owned();
@@ -903,43 +1026,41 @@ impl eframe::App for BassBoostApp {
         }
 
         let mut visuals = egui::Visuals::dark();
-        let bg = egui::Color32::from_rgb(16, 18, 25);
-        let surface = egui::Color32::from_rgba_unmultiplied(24, 27, 36, 224);
-        let well = egui::Color32::from_rgb(12, 14, 20);
-        let border = egui::Color32::from_rgb(44, 50, 66);
-        let text_primary = egui::Color32::from_rgb(242, 242, 244);
-        let text_secondary = egui::Color32::from_rgb(152, 152, 160);
-        let text_muted = egui::Color32::from_rgb(104, 104, 112);
-        let accent = egui::Color32::from_rgb(76, 139, 245);
+        // Material Design 3 (Dynamic Tonal Palette)
+        let (bg, surface, well, bar_bg, accent, on_primary, secondary_container, on_secondary_container) =
+            self.theme.colors();
+        let text_primary = egui::Color32::from_rgb(230, 224, 233);
+        let text_secondary = egui::Color32::from_rgb(202, 196, 208);
+        let text_muted = egui::Color32::from_rgb(147, 143, 153);
 
         visuals.panel_fill = bg;
         visuals.window_fill = surface;
         visuals.extreme_bg_color = well;
         visuals.faint_bg_color = surface;
-        visuals.selection.bg_fill = egui::Color32::from_rgb(42, 43, 50);
+        visuals.selection.bg_fill = secondary_container;
         visuals.selection.stroke = egui::Stroke::new(1.0_f32, accent);
         visuals.widgets.noninteractive.bg_fill = surface;
-        visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, border);
+        visuals.widgets.noninteractive.bg_stroke = egui::Stroke::NONE;
         visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, text_primary);
-        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(8);
-        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(35, 35, 40);
-        visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, border);
-        visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, text_primary);
-        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(8);
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(45, 45, 52);
-        visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(72, 72, 82));
-        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(8);
-        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(32, 32, 36);
+        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(12);
+        visuals.widgets.inactive.bg_fill = secondary_container;
+        visuals.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+        visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, on_secondary_container);
+        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(12);
+        visuals.widgets.hovered.bg_fill = well;
+        visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, accent);
+        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(12);
+        visuals.widgets.active.bg_fill = secondary_container;
         visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, accent);
-        visuals.widgets.active.corner_radius = egui::CornerRadius::same(8);
+        visuals.widgets.active.corner_radius = egui::CornerRadius::same(12);
         ctx.set_visuals(visuals);
 
         egui::TopBottomPanel::bottom("action_bar")
             .frame(
                 egui::Frame::new()
-                    .fill(bg)
-                    .stroke(egui::Stroke::new(1.0_f32, border))
-                    .inner_margin(egui::Margin::symmetric(24, 14)),
+                    .fill(bar_bg)
+                    .stroke(egui::Stroke::NONE)
+                    .inner_margin(egui::Margin::symmetric(24, 10)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -948,19 +1069,87 @@ impl eframe::App for BassBoostApp {
                     } else {
                         self.t("Обработать трек", "Render track")
                     };
-                    let primary_btn = ui.add_enabled(
-                        !self.is_processing,
-                        egui::Button::new(
+                    // Material 3 Expressive 9-sided cookie button (1:1 symmetric + animated)
+                    let (cookie_rect, cookie_resp) = ui.allocate_exact_size(
+                        egui::vec2(58.0, 58.0),
+                        if self.is_processing {
+                            egui::Sense::hover()
+                        } else {
+                            egui::Sense::click()
+                        },
+                    );
+                    let scale = if self.is_processing {
+                        0.96
+                    } else if cookie_resp.is_pointer_button_down_on() {
+                        0.92
+                    } else if cookie_resp.hovered() {
+                        1.07
+                    } else {
+                        1.0
+                    };
+                    let fill_col = if self.is_processing {
+                        secondary_container
+                    } else {
+                        accent
+                    };
+                    let text_col = if self.is_processing {
+                        on_secondary_container
+                    } else {
+                        on_primary
+                    };
+                    {
+                        let center = cookie_rect.center();
+                        let r_base = 25.0_f32 * scale;
+                        let now = ctx.input(|i| i.time) as f32;
+                        let rot = now * if self.is_processing {
+                            2.4
+                        } else if cookie_resp.hovered() {
+                            1.1
+                        } else {
+                            0.35
+                        };
+                        let segments = 108_usize;
+                        let mut mesh = egui::Mesh::default();
+                        mesh.colored_vertex(center, fill_col);
+                        for i in 0..=segments {
+                            let theta = (i as f32 / segments as f32) * std::f32::consts::TAU;
+                            let lobe = 1.0 + 0.085 * (9.0 * theta).cos();
+                            let angle = theta + rot;
+                            let pt = egui::pos2(
+                                center.x + r_base * lobe * angle.cos(),
+                                center.y + r_base * lobe * angle.sin(),
+                            );
+                            mesh.colored_vertex(pt, fill_col);
+                        }
+                        for i in 1..=segments {
+                            mesh.add_triangle(0, i as u32, (i + 1) as u32);
+                        }
+                        ui.painter().add(egui::Shape::mesh(mesh));
+
+                        // Crisp Play icon inside the 9-sided cookie
+                        let play_pts = vec![
+                            center + egui::vec2(-5.5 * scale, -7.5 * scale),
+                            center + egui::vec2(8.0 * scale, 0.0),
+                            center + egui::vec2(-5.5 * scale, 7.5 * scale),
+                        ];
+                        ui.painter().add(egui::Shape::convex_polygon(
+                            play_pts,
+                            text_col,
+                            egui::Stroke::NONE,
+                        ));
+                    }
+                    ctx.request_repaint();
+
+                    let lbl_resp = ui.add(
+                        egui::Label::new(
                             egui::RichText::new(btn_text)
                                 .size(14.0)
-                                .color(bg),
+                                .strong()
+                                .color(text_primary),
                         )
-                        .fill(text_primary)
-                        .stroke(egui::Stroke::NONE)
-                        .corner_radius(egui::CornerRadius::same(8))
-                        .min_size(egui::vec2(170.0, 38.0)),
+                        .sense(egui::Sense::click()),
                     );
-                    if primary_btn.clicked() {
+                    if (cookie_resp.clicked() || lbl_resp.clicked()) && !self.is_processing {
                         self.start_processing(ctx);
                     }
 
@@ -968,7 +1157,9 @@ impl eframe::App for BassBoostApp {
                         && ui
                             .add(
                                 egui::Button::new(self.t("Указать ffmpeg.exe", "Locate ffmpeg.exe"))
-                                    .min_size(egui::vec2(140.0, 38.0)),
+                                    .fill(secondary_container)
+                                    .corner_radius(egui::CornerRadius::same(12))
+                                    .min_size(egui::vec2(144.0, 40.0)),
                             )
                             .clicked()
                     {
@@ -986,8 +1177,13 @@ impl eframe::App for BassBoostApp {
                     if let Some(out) = &self.last_output {
                         if ui
                             .add(
-                                egui::Button::new(self.t("Показать в папке", "Show in folder"))
-                                    .min_size(egui::vec2(140.0, 38.0)),
+                                egui::Button::new(
+                                    egui::RichText::new(self.t("Показать в папке", "Show in folder"))
+                                        .color(on_secondary_container),
+                                )
+                                .fill(secondary_container)
+                                .corner_radius(egui::CornerRadius::same(12))
+                                .min_size(egui::vec2(144.0, 40.0)),
                             )
                             .clicked()
                         {
@@ -1014,71 +1210,6 @@ impl eframe::App for BassBoostApp {
                     .inner_margin(egui::Margin::same(24)),
             )
             .show(ctx, |ui| {
-                // Smooth Cobalt ASCII acoustic wave background
-                let now = ctx.input(|i| i.time);
-                let dt = if self.last_time == 0.0 {
-                    0.016_f32
-                } else {
-                    (now - self.last_time).clamp(0.001, 0.05) as f32
-                };
-                self.last_time = now;
-                let lerp_k = 1.0 - (-dt * 7.5).exp();
-                if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
-                    self.smooth_mx += (pos.x - self.smooth_mx) * lerp_k;
-                    self.smooth_my += (pos.y - self.smooth_my) * lerp_k;
-                    self.lens_alpha += (1.0 - self.lens_alpha) * lerp_k;
-                } else {
-                    self.lens_alpha += (0.0 - self.lens_alpha) * lerp_k;
-                }
-
-                let screen_rect = ctx.screen_rect();
-                let bg_painter = ui.painter_at(screen_rect);
-                let glyphs = [' ', '.', ':', '-', '=', '+', '*', '#'];
-                let colors = [
-                    egui::Color32::from_rgb(28, 40, 66),
-                    egui::Color32::from_rgb(42, 66, 112),
-                    egui::Color32::from_rgb(66, 114, 206),
-                    egui::Color32::from_rgb(112, 166, 252),
-                ];
-                let t = (now as f32) * if self.is_processing { 3.2 } else { 1.05 };
-                let cw = 10.0_f32;
-                let ch = 18.0_f32;
-                let cols = (screen_rect.width() / cw) as i32;
-                let rows = (screen_rect.height() / ch) as i32;
-
-                for r in 0..rows {
-                    for c in 0..cols {
-                        let x = screen_rect.left() + c as f32 * cw;
-                        let y = screen_rect.top() + r as f32 * ch;
-                        let nx = c as f32 / cols.max(1) as f32;
-                        let ny = r as f32 / rows.max(1) as f32;
-                        let wave = (nx * 8.0 - t).sin() * (ny * 4.0 + t * 0.35).cos();
-                        let band = (-(ny - 0.52 - (nx * 3.5 - t * 0.4).sin() * 0.16).powi(2) / 0.08).exp();
-                        let mut density = (0.38 + wave * 0.38) * band;
-                        if self.lens_alpha > 0.01 {
-                            let dist = ((x - self.smooth_mx).powi(2) + (y - self.smooth_my).powi(2)).sqrt();
-                            if dist < 170.0 {
-                                density += (1.0 - dist / 170.0) * 0.55 * self.lens_alpha;
-                            }
-                        }
-                        density = density.clamp(0.0, 1.0);
-                        if density < 0.22 {
-                            continue;
-                        }
-                        let gi = ((density * glyphs.len() as f32) as usize).min(glyphs.len() - 1);
-                        let ci = ((density * colors.len() as f32) as usize).min(colors.len() - 1);
-                        let mut buf = [0u8; 4];
-                        let s = glyphs[gi].encode_utf8(&mut buf);
-                        bg_painter.text(
-                            egui::pos2(x, y),
-                            egui::Align2::LEFT_TOP,
-                            s,
-                            egui::FontId::monospace(11.0),
-                            colors[ci],
-                        );
-                    }
-                }
-                ctx.request_repaint();
                 // Quiet top bar
                 ui.horizontal(|ui| {
                     ui.label(
@@ -1100,6 +1231,23 @@ impl eframe::App for BassBoostApp {
                             }
                         }
                         ui.add_space(12.0);
+                        // Material 3 color palette swatches
+                        for &t_opt in Md3Theme::ALL.iter().rev() {
+                            let (_, _, _, _, swatch_col, _, _, _) = t_opt.colors();
+                            let (dot_rect, dot_resp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+                            ui.painter().circle_filled(dot_rect.center(), 7.0, swatch_col);
+                            if self.theme == t_opt {
+                                ui.painter().circle_stroke(
+                                    dot_rect.center(),
+                                    9.0,
+                                    egui::Stroke::new(1.5_f32, text_primary),
+                                );
+                            }
+                            if dot_resp.clicked() {
+                                self.theme = t_opt;
+                            }
+                        }
+                        ui.add_space(8.0);
                         let ff_text = if self.ffmpeg.is_some() {
                             self.t("FFmpeg готов", "FFmpeg ready")
                         } else {
@@ -1133,9 +1281,9 @@ impl eframe::App for BassBoostApp {
 
                             egui::Frame::new()
                                 .fill(surface)
-                                .stroke(egui::Stroke::new(1.0_f32, border))
-                                .corner_radius(egui::CornerRadius::same(12))
-                                .inner_margin(egui::Margin::same(16))
+                                .stroke(egui::Stroke::NONE)
+                                .corner_radius(egui::CornerRadius::same(24))
+                                .inner_margin(egui::Margin::same(18))
                                 .show(left, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.label(egui::RichText::new(self.t("Источник", "Source")).size(13.0).color(text_secondary));
@@ -1215,9 +1363,9 @@ impl eframe::App for BassBoostApp {
 
                             egui::Frame::new()
                                 .fill(surface)
-                                .stroke(egui::Stroke::new(1.0_f32, border))
-                                .corner_radius(egui::CornerRadius::same(12))
-                                .inner_margin(egui::Margin::same(16))
+                                .stroke(egui::Stroke::NONE)
+                                .corner_radius(egui::CornerRadius::same(24))
+                                .inner_margin(egui::Margin::same(18))
                                 .show(left, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.label(egui::RichText::new(self.t("Формат вывода", "Export format")).size(13.0).color(text_secondary));
@@ -1232,6 +1380,22 @@ impl eframe::App for BassBoostApp {
                                                 ui.selectable_value(&mut self.format, fmt, fmt.label(self.lang));
                                             }
                                         });
+
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new(self.t("Громкость", "Volume")).size(12.0).color(text_secondary));
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            ui.label(egui::RichText::new(format!("{}/60", self.volume_level)).size(12.0).color(text_muted));
+                                        });
+                                    });
+                                    ui.add(egui::Slider::new(&mut self.volume_level, 1..=60).show_value(false));
+
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new(self.t("Сила баса", "Bass power")).size(12.0).color(text_secondary));
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            ui.label(egui::RichText::new(format!("{}/60", self.bass_level)).size(12.0).color(text_muted));
+                                        });
+                                    });
+                                    ui.add(egui::Slider::new(&mut self.bass_level, 1..=60).show_value(false));
 
                                     if self.has_8d_selected() {
                                         ui.add_space(10.0);
@@ -1258,7 +1422,7 @@ impl eframe::App for BassBoostApp {
                                         );
                                         let p = ui.painter_at(pad_rect);
                                         p.rect_filled(pad_rect, egui::CornerRadius::same(6), well);
-                                        p.rect_stroke(pad_rect, egui::CornerRadius::same(6), egui::Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+                                        p.rect_stroke(pad_rect, egui::CornerRadius::same(6), egui::Stroke::NONE, egui::StrokeKind::Inside);
                                         p.circle_stroke(pad_rect.center(), 10.0, egui::Stroke::new(1.0_f32, text_muted));
                                         p.text(pad_rect.left_center() + egui::vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, "L", egui::FontId::proportional(11.0), text_muted);
                                         p.text(pad_rect.right_center() - egui::vec2(6.0, 0.0), egui::Align2::RIGHT_CENTER, "R", egui::FontId::proportional(11.0), text_muted);
@@ -1330,15 +1494,15 @@ impl eframe::App for BassBoostApp {
 
                             egui::Frame::new()
                                 .fill(surface)
-                                .stroke(egui::Stroke::new(1.0_f32, border))
-                                .corner_radius(egui::CornerRadius::same(12))
-                                .inner_margin(egui::Margin::same(16))
+                                .stroke(egui::Stroke::NONE)
+                                .corner_radius(egui::CornerRadius::same(24))
+                                .inner_margin(egui::Margin::same(18))
                                 .show(right, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
                                         ui.label(egui::RichText::new(self.t("Режимы", "Presets")).size(13.0).color(text_secondary));
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            ui.label(egui::RichText::new("38").size(12.0).color(text_muted));
+                                            ui.label(egui::RichText::new("44").size(12.0).color(text_muted));
                                             ui.add_space(6.0);
                                             let stack_lbl = if self.multi_mode {
                                                 self.t("Стек (до 3): ВКЛ", "Stack (max 3): ON")
@@ -1372,11 +1536,12 @@ impl eframe::App for BassBoostApp {
                                     let clear_lbl = self.t("Сброс", "Clear");
                                     ui.horizontal(|ui| {
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            if !self.mode_search.is_empty() && ui.button(clear_lbl).clicked() {
+                                            if ui.add_enabled(!self.mode_search.is_empty(), egui::Button::new(clear_lbl)).clicked() {
                                                 self.mode_search.clear();
                                             }
                                             ui.add(
                                                 egui::TextEdit::singleline(&mut self.mode_search)
+                                                    .id(egui::Id::new("mode_search_input"))
                                                     .desired_width(f32::INFINITY)
                                                     .hint_text(search_hint),
                                             );
@@ -1407,38 +1572,27 @@ impl eframe::App for BassBoostApp {
                                                 any_shown = true;
                                                 let is_sel = self.selected_modes.contains(&idx);
                                                 let (row_rect, row_resp) = ui.allocate_exact_size(
-                                                    egui::vec2(row_w, 28.0),
+                                                    egui::vec2(row_w, 32.0),
                                                     egui::Sense::click(),
                                                 );
                                                 if is_sel || row_resp.hovered() {
                                                     let fill = if is_sel {
-                                                        egui::Color32::from_rgb(40, 42, 50)
+                                                        secondary_container
                                                     } else {
-                                                        egui::Color32::from_rgb(34, 34, 39)
+                                                        well
                                                     };
                                                     ui.painter().rect_filled(
                                                         row_rect,
-                                                        egui::CornerRadius::same(6),
+                                                        egui::CornerRadius::same(16),
                                                         fill,
                                                     );
                                                 }
-                                                if is_sel {
-                                                    let bar = egui::Rect::from_min_size(
-                                                        row_rect.left_top() + egui::vec2(0.0, 5.0),
-                                                        egui::vec2(3.0, row_rect.height() - 10.0),
-                                                    );
-                                                    ui.painter().rect_filled(
-                                                        bar,
-                                                        egui::CornerRadius::same(2),
-                                                        accent,
-                                                    );
-                                                }
 
-                                                let text_clip = row_rect.shrink2(egui::vec2(10.0, 0.0));
+                                                let text_clip = row_rect.shrink2(egui::vec2(14.0, 0.0));
                                                 let mut job = egui::text::LayoutJob::simple_singleline(
                                                     label.to_owned(),
                                                     egui::FontId::proportional(13.0),
-                                                    if is_sel { text_primary } else { text_secondary },
+                                                    if is_sel { on_secondary_container } else { text_secondary },
                                                 );
                                                 job.wrap.max_width = text_clip.width();
                                                 job.wrap.max_rows = 1;
