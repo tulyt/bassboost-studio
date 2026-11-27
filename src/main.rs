@@ -517,24 +517,102 @@ impl eframe::App for BassBoostApp {
             }
         }
 
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("BassBoost Studio");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.selectable_label(self.lang == Lang::En, "EN").clicked() {
-                        self.lang = Lang::En;
-                        if !self.is_processing && self.last_output.is_none() {
-                            self.status = "Drag & drop an audio file or browse below".to_owned();
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::central_panel(&ctx.style())
+                    .fill(egui::Color32::from_rgb(20, 23, 32))
+                    .inner_margin(egui::Margin::same(16)),
+            )
+            .show(ctx, |ui| {
+                // Cobalt interactive ASCII wave banner
+                let (banner_rect, banner_resp) =
+                    ui.allocate_exact_size(egui::vec2(ui.available_width(), 52.0), egui::Sense::hover());
+                {
+                    let painter = ui.painter_at(banner_rect);
+                    painter.rect_filled(
+                        banner_rect,
+                        egui::CornerRadius::same(6),
+                        egui::Color32::from_rgb(14, 17, 24),
+                    );
+                    painter.rect_stroke(
+                        banner_rect,
+                        egui::CornerRadius::same(6),
+                        egui::Stroke::new(1.0, egui::Color32::from_rgb(44, 51, 70)),
+                        egui::StrokeKind::Inside,
+                    );
+
+                    let glyphs = [' ', '.', ':', '-', '=', '+', '*', '#'];
+                    let colors = [
+                        egui::Color32::from_rgb(35, 50, 82),
+                        egui::Color32::from_rgb(52, 82, 140),
+                        egui::Color32::from_rgb(74, 134, 247),
+                        egui::Color32::from_rgb(138, 184, 255),
+                    ];
+                    let t = ctx.input(|i| i.time) as f32 * if self.is_processing { 4.5 } else { 1.4 };
+                    let hover_pos = banner_resp.hover_pos();
+                    let cw = 8.0_f32;
+                    let ch = 14.0_f32;
+                    let cols = ((banner_rect.width() - 12.0) / cw) as i32;
+                    let rows = 3_i32;
+
+                    for r in 0..rows {
+                        for c in 0..cols {
+                            let x = banner_rect.left() + 6.0 + c as f32 * cw;
+                            let y = banner_rect.top() + 5.0 + r as f32 * ch;
+                            let nx = c as f32 / cols.max(1) as f32;
+                            let ny = r as f32 / 2.0;
+                            let wave = (nx * 10.0 - t).sin() * (ny * 3.0 + t * 0.4).cos();
+                            let mut density = (0.45 + wave * 0.45) * if nx > 0.45 { 1.0 } else { 0.6 };
+                            if let Some(hp) = hover_pos {
+                                let d = ((x - hp.x).powi(2) + (y - hp.y).powi(2)).sqrt();
+                                if d < 90.0 {
+                                    density += (1.0 - d / 90.0) * 0.6;
+                                }
+                            }
+                            density = density.clamp(0.0, 1.0);
+                            if density < 0.22 {
+                                continue;
+                            }
+                            let gi = ((density * glyphs.len() as f32) as usize).min(glyphs.len() - 1);
+                            let ci = ((density * colors.len() as f32) as usize).min(colors.len() - 1);
+                            let mut buf = [0u8; 4];
+                            let s = glyphs[gi].encode_utf8(&mut buf);
+                            painter.text(
+                                egui::pos2(x, y),
+                                egui::Align2::LEFT_TOP,
+                                s,
+                                egui::FontId::monospace(11.0),
+                                colors[ci],
+                            );
                         }
                     }
-                    if ui.selectable_label(self.lang == Lang::Ru, "RU").clicked() {
-                        self.lang = Lang::Ru;
-                        if !self.is_processing && self.last_output.is_none() {
-                            self.status = "Перетащи трек в окно или выбери файл".to_owned();
+                }
+                if banner_resp.hovered() || self.is_processing {
+                    ctx.request_repaint();
+                }
+
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.heading(
+                        egui::RichText::new("BassBoost Studio")
+                            .color(egui::Color32::from_rgb(238, 242, 251))
+                            .strong(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.selectable_label(self.lang == Lang::En, "EN").clicked() {
+                            self.lang = Lang::En;
+                            if !self.is_processing && self.last_output.is_none() {
+                                self.status = "Drag & drop an audio file or browse below".to_owned();
+                            }
                         }
-                    }
+                        if ui.selectable_label(self.lang == Lang::Ru, "RU").clicked() {
+                            self.lang = Lang::Ru;
+                            if !self.is_processing && self.last_output.is_none() {
+                                self.status = "Перетащи трек в окно или выбери файл".to_owned();
+                            }
+                        }
+                    });
                 });
-            });
 
             ui.label(
                 egui::RichText::new(self.t(
@@ -702,8 +780,15 @@ impl eframe::App for BassBoostApp {
                 };
                 let btn = ui.add_enabled(
                     !self.is_processing,
-                    egui::Button::new(egui::RichText::new(btn_text).size(15.0).strong())
-                        .min_size(egui::vec2(180.0, 36.0)),
+                    egui::Button::new(
+                        egui::RichText::new(btn_text)
+                            .size(15.0)
+                            .strong()
+                            .color(egui::Color32::from_rgb(245, 248, 255)),
+                    )
+                    .fill(egui::Color32::from_rgb(59, 118, 246))
+                    .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(40, 82, 185)))
+                    .min_size(egui::vec2(180.0, 36.0)),
                 );
                 if btn.clicked() {
                     self.start_processing(ctx);
@@ -751,8 +836,8 @@ impl eframe::App for BassBoostApp {
 fn main() -> eframe::Result<()> {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).ok();
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([620.0, 640.0])
-        .with_min_inner_size([520.0, 540.0])
+        .with_inner_size([620.0, 690.0])
+        .with_min_inner_size([520.0, 580.0])
         .with_drag_and_drop(true);
     if let Some(icon_data) = icon {
         viewport = viewport.with_icon(icon_data);
@@ -766,7 +851,35 @@ fn main() -> eframe::Result<()> {
         "BassBoost Studio",
         options,
         Box::new(|cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            let mut visuals = egui::Visuals::dark();
+            let bg = egui::Color32::from_rgb(20, 23, 32);
+            let card = egui::Color32::from_rgb(28, 32, 44);
+            let well = egui::Color32::from_rgb(14, 17, 24);
+            let rule = egui::Color32::from_rgb(46, 54, 74);
+            let cobalt = egui::Color32::from_rgb(59, 118, 246);
+            let ink = egui::Color32::from_rgb(236, 241, 250);
+
+            visuals.panel_fill = bg;
+            visuals.window_fill = card;
+            visuals.extreme_bg_color = well;
+            visuals.faint_bg_color = card;
+            visuals.selection.bg_fill = cobalt;
+            visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(138, 184, 255));
+            visuals.widgets.noninteractive.bg_fill = card;
+            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, rule);
+            visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, ink);
+            visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(6);
+            visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(33, 38, 52);
+            visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, rule);
+            visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(6);
+            visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(42, 49, 68);
+            visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, cobalt);
+            visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(6);
+            visuals.widgets.active.bg_fill = egui::Color32::from_rgb(26, 30, 42);
+            visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, cobalt);
+            visuals.widgets.active.corner_radius = egui::CornerRadius::same(6);
+
+            cc.egui_ctx.set_visuals(visuals);
             Ok(Box::new(BassBoostApp::new()))
         }),
     )
