@@ -276,13 +276,7 @@ fn scan_exe_folder() -> Vec<PathBuf> {
     };
     let mut files: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|x| x.path()))
-        .filter(|p| {
-            p.is_file()
-                && p.extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| AUDIO_EXTS.contains(&e.to_ascii_lowercase().as_str()))
-                    .unwrap_or(false)
-        })
+        .filter(|p| is_supported_audio(p))
         .collect();
     files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
     files
@@ -544,6 +538,7 @@ impl eframe::App for BassBoostApp {
                     });
                 });
 
+                let refresh_lbl = self.t("Обновить", "Refresh");
                 ui.horizontal(|ui| {
                     ui.label(self.t("Из папки:", "From folder:"));
                     let empty_msg = self.t("(нет треков рядом с .exe)", "(no tracks next to .exe)");
@@ -557,30 +552,32 @@ impl eframe::App for BassBoostApp {
                             empty_msg
                         } else {
                             pick_msg
-                        });
+                        })
+                        .to_owned();
 
-                    egui::ComboBox::from_id_salt("folder_tracks")
-                        .selected_text(selected_text)
-                        .width(360.0)
-                        .show_ui(ui, |ui| {
-                            for (idx, path) in self.folder_tracks.iter().enumerate() {
-                                let name = path
-                                    .file_name()
-                                    .and_then(|s| s.to_str())
-                                    .unwrap_or("unknown");
-                                if ui
-                                    .selectable_label(self.selected_folder_idx == Some(idx), name)
-                                    .clicked()
-                                {
-                                    self.selected_folder_idx = Some(idx);
-                                    self.input_path = path.display().to_string();
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(refresh_lbl).clicked() {
+                            self.refresh_folder();
+                        }
+                        egui::ComboBox::from_id_salt("folder_tracks")
+                            .selected_text(selected_text)
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                for (idx, path) in self.folder_tracks.iter().enumerate() {
+                                    let name = path
+                                        .file_name()
+                                        .and_then(|s| s.to_str())
+                                        .unwrap_or("unknown");
+                                    if ui
+                                        .selectable_label(self.selected_folder_idx == Some(idx), name)
+                                        .clicked()
+                                    {
+                                        self.selected_folder_idx = Some(idx);
+                                        self.input_path = path.display().to_string();
+                                    }
                                 }
-                            }
-                        });
-
-                    if ui.button(self.t("Обновить", "Refresh")).clicked() {
-                        self.refresh_folder();
-                    }
+                            });
+                    });
                 });
             });
 
