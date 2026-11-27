@@ -784,6 +784,9 @@ struct BassBoostApp {
     smooth_my: f32,
     lens_alpha: f32,
     last_time: f64,
+    cookie_scale: f32,
+    cookie_speed: f32,
+    cookie_angle: f32,
 }
 
 impl BassBoostApp {
@@ -819,6 +822,9 @@ impl BassBoostApp {
             smooth_my: 300.0,
             lens_alpha: 0.0,
             last_time: 0.0,
+            cookie_scale: 1.0,
+            cookie_speed: 0.35,
+            cookie_angle: 0.0,
         };
         app.load_settings();
         app
@@ -1221,15 +1227,33 @@ impl eframe::App for BassBoostApp {
                             egui::Sense::click()
                         },
                     );
-                    let scale = if self.is_processing {
-                        0.96
+                    let target_scale = if self.is_processing {
+                        0.96_f32
                     } else if cookie_resp.is_pointer_button_down_on() {
-                        0.92
+                        0.92_f32
                     } else if cookie_resp.hovered() {
-                        1.07
+                        1.07_f32
                     } else {
-                        1.0
+                        1.0_f32
                     };
+                    let target_speed = if self.is_processing {
+                        2.6_f32
+                    } else if cookie_resp.hovered() {
+                        1.2_f32
+                    } else {
+                        0.35_f32
+                    };
+                    let now = ctx.input(|i| i.time);
+                    let dt = if self.last_time == 0.0 {
+                        0.016_f32
+                    } else {
+                        (now - self.last_time).clamp(0.001, 0.05) as f32
+                    };
+                    let k = 1.0 - (-dt * 10.0).exp();
+                    self.cookie_scale += (target_scale - self.cookie_scale) * k;
+                    self.cookie_speed += (target_speed - self.cookie_speed) * k;
+                    self.cookie_angle = (self.cookie_angle + dt * self.cookie_speed) % std::f32::consts::TAU;
+                    let scale = self.cookie_scale;
                     let fill_col = if self.is_processing {
                         secondary_container
                     } else {
@@ -1243,14 +1267,7 @@ impl eframe::App for BassBoostApp {
                     {
                         let center = cookie_rect.center();
                         let r_base = 25.0_f32 * scale;
-                        let now = ctx.input(|i| i.time) as f32;
-                        let rot = now * if self.is_processing {
-                            2.4
-                        } else if cookie_resp.hovered() {
-                            1.1
-                        } else {
-                            0.35
-                        };
+                        let rot = self.cookie_angle;
                         let segments = 108_usize;
                         let mut mesh = egui::Mesh::default();
                         mesh.colored_vertex(center, fill_col);
