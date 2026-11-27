@@ -32,9 +32,9 @@
       <div class="container hero-inner">
         <div>
           <h1 class="hero-title" data-i18n="heroTitle">Звук заходит, бас качает.</h1>
-          <p class="hero-sub" data-i18n="heroSub">Нативное приложение на Rust для Windows с 24 режимами, Drag and Drop и экспортом в 7 форматов через FFmpeg.</p>
+          <p class="hero-sub" data-i18n="heroSub">Нативное приложение на Rust для Windows с 32 режимами, настройкой стороны 8D, Drag and Drop и экспортом в 7 форматов.</p>
           <div class="hero-actions">
-            <a class="key key--primary" href="https://github.com/tulyt/bassboost-studio/releases/latest" data-i18n="ctaDownload">Скачать v0.2.0</a>
+            <a class="key key--primary" href="https://github.com/tulyt/bassboost-studio/releases/latest" data-i18n="ctaDownload">Скачать v0.3.1</a>
             <a class="key" href="#presets" data-i18n="ctaPresets">Смотреть режимы</a>
           </div>
           <div class="cmd-chip">
@@ -91,7 +91,7 @@
     <section class="section" id="presets">
       <div class="container">
         <div class="section-head">
-          <h2 class="section-title" data-i18n="ledgerTitle">Таблица всех 24 режимов</h2>
+          <h2 class="section-title" data-i18n="ledgerTitle">Таблица всех 32 режимов</h2>
           <p class="section-desc" data-i18n="ledgerDesc">Умный поиск работает по номеру, названию и эффекту на русском и английском.</p>
         </div>
 
@@ -193,15 +193,23 @@
       ["21. Double Speed (2x)", "Турбо-ускорение x2 + бас", "Turbo 2x speed + bass", "_2x_speed"],
       ["22. Super Slowed (0.65x)", "Ультра-замедление + глубокое эхо", "Ultra slowed + deep reverb", "_super_slowed"],
       ["23. Tremolo Helicopter", "Пульсирующий вертолёт + бас", "Pulsing chopper + bass", "_tremolo"],
-      ["24. Vinyl Lo-Fi Warmth", "Тёплый винил + мягкий бас", "Warm vinyl + soft bass", "_vinyl_lofi"]
+      ["24. Vinyl Lo-Fi Warmth", "Тёплый винил + мягкий бас", "Warm vinyl + soft bass", "_vinyl_lofi"],
+      ["25. Ultra Sub Drop 35Hz", "Инфра-сабвуфер на 35 Гц", "Extreme 35Hz infra-sub", "_sub_35hz"],
+      ["26. Hardstyle Kick Boost", "Жёсткий ударный панч 110 Гц", "Hard 110Hz punchy kick", "_hardstyle"],
+      ["27. Meme Distortion Chaos", "Цифровой 5-бит хаос + бас", "5-bit digital chaos + bass", "_meme_chaos"],
+      ["28. Trap 808 Boost", "Жирный 808-й бас 55 Гц", "Fat 55Hz 808 sub bass", "_808_boost"],
+      ["29. Nightcore Extreme (1.45x)", "Гипер-ускорение + бас", "Hyper speed + bass", "_nightcore_x"],
+      ["30. Deep Cave Echo", "Глубокая пещера + длинное эхо", "Deep cave reverb + sub bass", "_cave_echo"],
+      ["31. Chorus Wide Stereo", "Широкое стерео + плотный бас", "Wide stereo chorus + bass", "_chorus_wide"],
+      ["32. Flanger Psychedelic", "Психоделический флэнжер + бас", "Psychedelic flanger + bass", "_flanger"]
     ];
 
     const I18N = {
       ru: {
         navDownload: "Скачать .exe",
         heroTitle: "Звук заходит, бас качает.",
-        heroSub: "Нативное приложение на Rust для Windows с 24 режимами, Drag and Drop и экспортом в 7 форматов через FFmpeg.",
-        ctaDownload: "Скачать v0.2.0",
+        heroSub: "Нативное приложение на Rust для Windows с 32 режимами, настройкой стороны 8D, Drag and Drop и экспортом в 7 форматов.",
+        ctaDownload: "Скачать v0.3.1",
         ctaPresets: "Смотреть режимы",
         copyBtn: "Копировать",
         copied: "Скопировано",
@@ -211,7 +219,7 @@
         leg3: "mp3, flac, wav 32-bit float, ogg, opus",
         mapTitle: "Четыре этапа, один поток",
         mapDesc: "Переключай режим и смотри точную цепочку фильтров FFmpeg, которую запускает программа.",
-        ledgerTitle: "Таблица всех 24 режимов",
+        ledgerTitle: "Таблица всех 32 режимов",
         ledgerDesc: "Умный поиск работает по номеру, названию и эффекту на русском и английском.",
         searchPh: "Поиск режима (например: phonk, slowed, саб, 8d)...",
         colName: "Режим",
@@ -227,8 +235,8 @@
       en: {
         navDownload: "Download .exe",
         heroTitle: "Audio in, heavy bass out.",
-        heroSub: "Native Rust app for Windows with 24 audio presets, Drag and Drop, and 7 export formats powered by FFmpeg.",
-        ctaDownload: "Download v0.2.0",
+        heroSub: "Native Rust app for Windows with 32 audio presets, 8D side direction, Drag and Drop, and 7 export formats.",
+        ctaDownload: "Download v0.3.1",
         ctaPresets: "Browse presets",
         copyBtn: "Copy",
         copied: "Copied",
@@ -238,7 +246,7 @@
         leg3: "mp3, flac, wav 32-bit float, ogg, opus",
         mapTitle: "Four modes, one pipeline",
         mapDesc: "Switch presets to inspect the exact FFmpeg filtergraph executed in the background.",
-        ledgerTitle: "All 24 presets ledger",
+        ledgerTitle: "All 32 presets ledger",
         ledgerDesc: "Smart search filters by number, preset name, or effect in English and Russian.",
         searchPh: "Search presets (e.g. phonk, slowed, sub, 8d)...",
         colName: "Preset",

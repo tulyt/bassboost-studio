@@ -215,7 +215,107 @@ const MODES: &[Mode] = &[
         filter_flag: "-af",
         filter_expr: "lowpass=f=6500,bass=g=8:f=85:w=0.7,asoftclip=type=tanh,alimiter=limit=0.95",
     },
+    Mode {
+        label_ru: "25. Ultra Sub Drop 35Hz — инфра-сабвуфер на 35 Гц",
+        label_en: "25. Ultra Sub Drop 35Hz — extreme 35Hz infra-sub",
+        suffix: "_sub_35hz",
+        filter_flag: "-filter_complex",
+        filter_expr: "[0:a]asplit=2[low][high];[low]lowpass=f=75,bass=g=28:f=35:w=0.6,asoftclip=type=tanh,volume=8dB[b];[high]highpass=f=75[h];[b][h]amix=inputs=2:normalize=0,alimiter=limit=0.98",
+    },
+    Mode {
+        label_ru: "26. Hardstyle Kick Boost — жёсткий ударный панч 110 Гц",
+        label_en: "26. Hardstyle Kick Boost — hard 110Hz punchy kick",
+        suffix: "_hardstyle",
+        filter_flag: "-filter_complex",
+        filter_expr: "[0:a]asplit=2[low][high];[low]lowpass=f=220,bass=g=24:f=110:w=0.7,asoftclip=type=hard:threshold=0.85:output=0.95:oversample=4,volume=6dB[b];[high]highpass=f=220,treble=g=4:f=6000[h];[b][h]amix=inputs=2:normalize=0,alimiter=limit=0.98",
+    },
+    Mode {
+        label_ru: "27. Meme Distortion Chaos — цифровой 5-бит хаос + бас",
+        label_en: "27. Meme Distortion Chaos — 5-bit digital chaos + bass",
+        suffix: "_meme_chaos",
+        filter_flag: "-af",
+        filter_expr: "bass=g=28:f=95:w=0.8,acrusher=bits=5:samples=6,volume=14dB,asoftclip=type=hard:threshold=0.9:output=0.98:oversample=4",
+    },
+    Mode {
+        label_ru: "28. Trap 808 Boost — жирный 808-й бас 55 Гц",
+        label_en: "28. Trap 808 Boost — fat 55Hz 808 sub bass",
+        suffix: "_808_boost",
+        filter_flag: "-filter_complex",
+        filter_expr: "[0:a]asplit=2[low][high];[low]lowpass=f=110,bass=g=20:f=55:w=0.5,asoftclip=type=cubic,volume=5dB[b];[high]highpass=f=110[h];[b][h]amix=inputs=2:normalize=0,alimiter=limit=0.97",
+    },
+    Mode {
+        label_ru: "29. Nightcore Extreme (1.45x) — гипер-ускорение + бас",
+        label_en: "29. Nightcore Extreme (1.45x) — hyper speed + bass",
+        suffix: "_nightcore_x",
+        filter_flag: "-af",
+        filter_expr: "asetrate=44100*1.45,aresample=44100,bass=g=14:f=85:w=0.6,alimiter=limit=0.95",
+    },
+    Mode {
+        label_ru: "30. Deep Cave Echo — глубокая пещера + длинное эхо",
+        label_en: "30. Deep Cave Echo — deep cave reverb + sub bass",
+        suffix: "_cave_echo",
+        filter_flag: "-af",
+        filter_expr: "bass=g=16:f=65:w=0.6,aecho=0.8:0.9:120|240|360:0.45|0.35|0.25,alimiter=limit=0.95",
+    },
+    Mode {
+        label_ru: "31. Chorus Wide Stereo — широкое стерео + плотный бас",
+        label_en: "31. Chorus Wide Stereo — wide stereo chorus + bass",
+        suffix: "_chorus_wide",
+        filter_flag: "-af",
+        filter_expr: "bass=g=14:f=75:w=0.6,chorus=0.5:0.9:50|60|40:0.4|0.32|0.3:0.25|0.4|0.3:2|2.3|1.3,alimiter=limit=0.95",
+    },
+    Mode {
+        label_ru: "32. Flanger Psychedelic — психоделический флэнжер + бас",
+        label_en: "32. Flanger Psychedelic — psychedelic flanger + bass",
+        suffix: "_flanger",
+        filter_flag: "-af",
+        filter_expr: "bass=g=14:f=75:w=0.6,flanger=delay=4:depth=5:regen=40:speed=0.5,alimiter=limit=0.95",
+    },
 ];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pan8D {
+    Loop,
+    LeftToRight,
+    RightToLeft,
+    LeftOnly,
+    RightOnly,
+}
+
+impl Pan8D {
+    const ALL: &[Self] = &[
+        Self::Loop,
+        Self::LeftToRight,
+        Self::RightToLeft,
+        Self::LeftOnly,
+        Self::RightOnly,
+    ];
+
+    fn label(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (Self::Loop, Lang::Ru) => "По кругу (L <-> R)",
+            (Self::Loop, Lang::En) => "360 Loop (L <-> R)",
+            (Self::LeftToRight, Lang::Ru) => "Старт слева (L -> R)",
+            (Self::LeftToRight, Lang::En) => "Start Left (L -> R)",
+            (Self::RightToLeft, Lang::Ru) => "Старт справа (R -> L)",
+            (Self::RightToLeft, Lang::En) => "Start Right (R -> L)",
+            (Self::LeftOnly, Lang::Ru) => "Только левое ухо (Left)",
+            (Self::LeftOnly, Lang::En) => "Left Ear Only",
+            (Self::RightOnly, Lang::Ru) => "Только правое ухо (Right)",
+            (Self::RightOnly, Lang::En) => "Right Ear Only",
+        }
+    }
+
+    fn filter_expr(self) -> &'static str {
+        match self {
+            Self::Loop => "bass=g=12:f=75:w=0.6,apulsator=hz=0.125:offset_l=0:offset_r=0.5,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95",
+            Self::LeftToRight => "bass=g=12:f=75:w=0.6,apulsator=hz=0.125:offset_l=0.25:offset_r=0.75,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95",
+            Self::RightToLeft => "bass=g=12:f=75:w=0.6,apulsator=hz=0.125:offset_l=0.75:offset_r=0.25,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95",
+            Self::LeftOnly => "bass=g=12:f=75:w=0.6,pan=stereo|c0=0.9*c0+0.4*c1|c1=0.2*c1,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95",
+            Self::RightOnly => "bass=g=12:f=75:w=0.6,pan=stereo|c0=0.2*c0|c1=0.9*c1+0.4*c0,aecho=0.8:0.88:40:0.25,alimiter=limit=0.95",
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OutputFormat {
@@ -398,6 +498,7 @@ struct BassBoostApp {
     folder_tracks: Vec<PathBuf>,
     selected_folder_idx: Option<usize>,
     selected_mode: usize,
+    pan_8d: Pan8D,
     mode_search: String,
     format: OutputFormat,
     status: String,
@@ -422,6 +523,7 @@ impl BassBoostApp {
             folder_tracks,
             selected_folder_idx: None,
             selected_mode: 2,
+            pan_8d: Pan8D::Loop,
             mode_search: String::new(),
             format: OutputFormat::Mp3,
             status: "Перетащи трек в окно или выбери файл".to_owned(),
@@ -491,7 +593,11 @@ impl BassBoostApp {
         let output = input.with_file_name(format!("{}{}.{}", stem, mode.suffix, self.format.ext()));
 
         let filter_flag = mode.filter_flag.to_owned();
-        let filter_expr = mode.filter_expr.to_owned();
+        let filter_expr = if mode.suffix == "_8d_bass" {
+            self.pan_8d.filter_expr().to_owned()
+        } else {
+            mode.filter_expr.to_owned()
+        };
         let codec_args: Vec<String> = self
             .format
             .codec_args()
@@ -775,6 +881,21 @@ impl eframe::App for BassBoostApp {
                                         ui.selectable_value(&mut self.format, fmt, fmt.label(self.lang));
                                     }
                                 });
+
+                            if MODES[self.selected_mode].suffix == "_8d_bass" {
+                                ui.add_space(10.0);
+                                ui.label(egui::RichText::new(self.t("Сторона 8D", "8D Direction")).size(13.0).color(text_secondary));
+                                ui.add_space(6.0);
+                                let pan_label = self.pan_8d.label(self.lang);
+                                egui::ComboBox::from_id_salt("pan_8d_dir")
+                                    .selected_text(pan_label)
+                                    .width(ui.available_width())
+                                    .show_ui(ui, |ui| {
+                                        for &p in Pan8D::ALL {
+                                            ui.selectable_value(&mut self.pan_8d, p, p.label(self.lang));
+                                        }
+                                    });
+                            }
                         });
 
                     left.add_space(16.0);
@@ -848,7 +969,7 @@ impl eframe::App for BassBoostApp {
                             ui.horizontal(|ui| {
                                 ui.label(egui::RichText::new(self.t("Режимы", "Presets")).size(13.0).color(text_secondary));
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    ui.label(egui::RichText::new("24").size(12.0).color(text_muted));
+                                    ui.label(egui::RichText::new("32").size(12.0).color(text_muted));
                                 });
                             });
                             ui.add_space(8.0);
