@@ -448,8 +448,8 @@ impl BassBoostApp {
         if raw.is_empty() {
             self.status = self
                 .t(
-                    "Сначала выбери или перетащи трек!",
-                    "Select or drop an audio file first!",
+                    "Выбери или перетащи аудиофайл",
+                    "Select or drop an audio file",
                 )
                 .to_owned();
             return;
@@ -466,8 +466,8 @@ impl BassBoostApp {
         if !is_supported_audio(&input) {
             self.status = self
                 .t(
-                    "Ошибка: это не поддерживаемый аудио/видео файл!",
-                    "Error: unsupported file format!",
+                    "Неподдерживаемый формат файла",
+                    "Unsupported file format",
                 )
                 .to_owned();
             return;
@@ -475,8 +475,8 @@ impl BassBoostApp {
         let Some(ffmpeg) = self.ffmpeg.clone().or_else(find_ffmpeg) else {
             self.status = self
                 .t(
-                    "FFmpeg не найден! Нажми «Указать ffmpeg.exe» или положи его рядом с программой.",
-                    "FFmpeg not found! Click 'Locate ffmpeg.exe' or place it next to the app.",
+                    "FFmpeg не найден. Укажи путь к ffmpeg.exe",
+                    "FFmpeg not found. Locate ffmpeg.exe",
                 )
                 .to_owned();
             return;
@@ -596,319 +596,352 @@ impl eframe::App for BassBoostApp {
             }
         }
 
+        let mut visuals = egui::Visuals::dark();
+        let bg = egui::Color32::from_rgb(20, 20, 22);
+        let surface = egui::Color32::from_rgb(28, 28, 31);
+        let well = egui::Color32::from_rgb(15, 15, 17);
+        let border = egui::Color32::from_rgb(44, 44, 50);
+        let text_primary = egui::Color32::from_rgb(242, 242, 244);
+        let text_secondary = egui::Color32::from_rgb(152, 152, 160);
+        let text_muted = egui::Color32::from_rgb(104, 104, 112);
+        let accent = egui::Color32::from_rgb(76, 139, 245);
+
+        visuals.panel_fill = bg;
+        visuals.window_fill = surface;
+        visuals.extreme_bg_color = well;
+        visuals.faint_bg_color = surface;
+        visuals.selection.bg_fill = egui::Color32::from_rgb(42, 43, 50);
+        visuals.selection.stroke = egui::Stroke::new(1.0_f32, accent);
+        visuals.widgets.noninteractive.bg_fill = surface;
+        visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, border);
+        visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, text_primary);
+        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(8);
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(35, 35, 40);
+        visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, border);
+        visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, text_primary);
+        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(8);
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(45, 45, 52);
+        visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(72, 72, 82));
+        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(8);
+        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(32, 32, 36);
+        visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, accent);
+        visuals.widgets.active.corner_radius = egui::CornerRadius::same(8);
+        ctx.set_visuals(visuals);
+
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::central_panel(&ctx.style())
-                    .fill(egui::Color32::from_rgb(20, 23, 32))
-                    .inner_margin(egui::Margin::same(16)),
+                    .fill(bg)
+                    .inner_margin(egui::Margin::same(24)),
             )
             .show(ctx, |ui| {
-                // Cobalt interactive ASCII wave banner
-                let (banner_rect, banner_resp) =
-                    ui.allocate_exact_size(egui::vec2(ui.available_width(), 52.0), egui::Sense::hover());
-                {
-                    let painter = ui.painter_at(banner_rect);
-                    painter.rect_filled(
-                        banner_rect,
-                        egui::CornerRadius::same(6),
-                        egui::Color32::from_rgb(14, 17, 24),
-                    );
-                    painter.rect_stroke(
-                        banner_rect,
-                        egui::CornerRadius::same(6),
-                        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(44, 51, 70)),
-                        egui::StrokeKind::Inside,
-                    );
-
-                    let glyphs = [' ', '.', ':', '-', '=', '+', '*', '#'];
-                    let colors = [
-                        egui::Color32::from_rgb(35, 50, 82),
-                        egui::Color32::from_rgb(52, 82, 140),
-                        egui::Color32::from_rgb(74, 134, 247),
-                        egui::Color32::from_rgb(138, 184, 255),
-                    ];
-                    let t = ctx.input(|i| i.time) as f32 * if self.is_processing { 4.5 } else { 1.4 };
-                    let hover_pos = banner_resp.hover_pos();
-                    let cw = 8.0_f32;
-                    let ch = 14.0_f32;
-                    let cols = ((banner_rect.width() - 12.0) / cw) as i32;
-                    let rows = 3_i32;
-
-                    for r in 0..rows {
-                        for c in 0..cols {
-                            let x = banner_rect.left() + 6.0 + c as f32 * cw;
-                            let y = banner_rect.top() + 5.0 + r as f32 * ch;
-                            let nx = c as f32 / cols.max(1) as f32;
-                            let ny = r as f32 / 2.0;
-                            let wave = (nx * 10.0 - t).sin() * (ny * 3.0 + t * 0.4).cos();
-                            let mut density = (0.45 + wave * 0.45) * if nx > 0.45 { 1.0 } else { 0.6 };
-                            if let Some(hp) = hover_pos {
-                                let d = ((x - hp.x).powi(2) + (y - hp.y).powi(2)).sqrt();
-                                if d < 90.0 {
-                                    density += (1.0 - d / 90.0) * 0.6;
-                                }
-                            }
-                            density = density.clamp(0.0, 1.0);
-                            if density < 0.22 {
-                                continue;
-                            }
-                            let gi = ((density * glyphs.len() as f32) as usize).min(glyphs.len() - 1);
-                            let ci = ((density * colors.len() as f32) as usize).min(colors.len() - 1);
-                            let mut buf = [0u8; 4];
-                            let s = glyphs[gi].encode_utf8(&mut buf);
-                            painter.text(
-                                egui::pos2(x, y),
-                                egui::Align2::LEFT_TOP,
-                                s,
-                                egui::FontId::monospace(11.0),
-                                colors[ci],
-                            );
-                        }
-                    }
-                }
-                if banner_resp.hovered() || self.is_processing {
-                    ctx.request_repaint();
-                }
-
-                ui.add_space(10.0);
+                // Quiet top bar
                 ui.horizontal(|ui| {
-                    ui.heading(
+                    ui.label(
                         egui::RichText::new("BassBoost Studio")
-                            .color(egui::Color32::from_rgb(238, 242, 251))
-                            .strong(),
+                            .size(18.0)
+                            .color(text_primary),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.selectable_label(self.lang == Lang::En, "EN").clicked() {
                             self.lang = Lang::En;
                             if !self.is_processing && self.last_output.is_none() {
-                                self.status = "Drag & drop an audio file or browse below".to_owned();
+                                self.status = "Drop an audio file or choose below".to_owned();
                             }
                         }
                         if ui.selectable_label(self.lang == Lang::Ru, "RU").clicked() {
                             self.lang = Lang::Ru;
                             if !self.is_processing && self.last_output.is_none() {
-                                self.status = "Перетащи трек в окно или выбери файл".to_owned();
+                                self.status = "Перетащи аудиофайл или выбери ниже".to_owned();
                             }
                         }
+                        ui.add_space(12.0);
+                        let ff_text = if self.ffmpeg.is_some() {
+                            self.t("FFmpeg готов", "FFmpeg ready")
+                        } else {
+                            self.t("FFmpeg не найден", "FFmpeg missing")
+                        };
+                        let ff_color = if self.ffmpeg.is_some() {
+                            text_muted
+                        } else {
+                            egui::Color32::from_rgb(220, 95, 95)
+                        };
+                        ui.label(egui::RichText::new(ff_text).size(12.0).color(ff_color));
                     });
                 });
 
-            ui.label(
-                egui::RichText::new(self.t(
-                    "Перетащи аудиофайл прямо в окно или выбери ниже",
-                    "Drag and drop an audio file here or choose below",
-                ))
-                .small()
-                .color(egui::Color32::GRAY),
-            );
-            ui.add_space(10.0);
+                ui.add_space(16.0);
 
-            // Track selection
-            ui.group(|ui| {
-                ui.label(egui::RichText::new(self.t("1. Трек", "1. Track")).strong());
-                let hint = self.t("Путь к аудиофайлу...", "Path to audio file...");
-                let browse_lbl = self.t("Выбрать файл...", "Browse...");
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(browse_lbl).clicked() {
+                // Two-column studio layout
+                ui.columns(2, |cols| {
+                    // LEFT COLUMN: Source, Format, Primary Action
+                    let left = &mut cols[0];
+                    left.set_max_width(330.0);
+
+                    egui::Frame::new()
+                        .fill(surface)
+                        .stroke(egui::Stroke::new(1.0_f32, border))
+                        .corner_radius(egui::CornerRadius::same(12))
+                        .inner_margin(egui::Margin::same(16))
+                        .show(left, |ui| {
+                            ui.label(egui::RichText::new(self.t("Источник", "Source")).size(13.0).color(text_secondary));
+                            ui.add_space(8.0);
+
+                            let hint = self.t("Путь к файлу", "File path");
+                            let browse_lbl = self.t("Обзор", "Browse");
+                            ui.horizontal(|ui| {
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.add(egui::Button::new(browse_lbl).min_size(egui::vec2(68.0, 30.0))).clicked() {
+                                        if let Some(file) = rfd::FileDialog::new()
+                                            .add_filter("Audio / Video", AUDIO_EXTS)
+                                            .pick_file()
+                                        {
+                                            self.input_path = file.display().to_string();
+                                            self.status = format!(
+                                                "{}: {}",
+                                                self.t("Выбран", "Selected"),
+                                                file.file_name().and_then(|s| s.to_str()).unwrap_or("")
+                                            );
+                                        }
+                                    }
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.input_path)
+                                            .desired_width(f32::INFINITY)
+                                            .hint_text(hint),
+                                    );
+                                });
+                            });
+
+                            ui.add_space(8.0);
+
+                            let refresh_lbl = self.t("Обновить", "Refresh");
+                            let empty_msg = self.t("Нет треков в папке", "No tracks in folder");
+                            let pick_msg = self.t("Из папки рядом", "From folder");
+                            let selected_text = self
+                                .selected_folder_idx
+                                .and_then(|idx| self.folder_tracks.get(idx))
+                                .and_then(|p| p.file_name())
+                                .and_then(|s| s.to_str())
+                                .unwrap_or(if self.folder_tracks.is_empty() {
+                                    empty_msg
+                                } else {
+                                    pick_msg
+                                })
+                                .to_owned();
+
+                            ui.horizontal(|ui| {
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.add(egui::Button::new(refresh_lbl).min_size(egui::vec2(68.0, 28.0))).clicked() {
+                                        self.refresh_folder();
+                                    }
+                                    egui::ComboBox::from_id_salt("folder_tracks")
+                                        .selected_text(selected_text)
+                                        .width(ui.available_width())
+                                        .show_ui(ui, |ui| {
+                                            for (idx, path) in self.folder_tracks.iter().enumerate() {
+                                                let name = path
+                                                    .file_name()
+                                                    .and_then(|s| s.to_str())
+                                                    .unwrap_or("unknown");
+                                                if ui
+                                                    .selectable_label(self.selected_folder_idx == Some(idx), name)
+                                                    .clicked()
+                                                {
+                                                    self.selected_folder_idx = Some(idx);
+                                                    self.input_path = path.display().to_string();
+                                                }
+                                            }
+                                        });
+                                });
+                            });
+                        });
+
+                    left.add_space(12.0);
+
+                    egui::Frame::new()
+                        .fill(surface)
+                        .stroke(egui::Stroke::new(1.0_f32, border))
+                        .corner_radius(egui::CornerRadius::same(12))
+                        .inner_margin(egui::Margin::same(16))
+                        .show(left, |ui| {
+                            ui.label(egui::RichText::new(self.t("Формат вывода", "Export format")).size(13.0).color(text_secondary));
+                            ui.add_space(8.0);
+                            let current_fmt_label = self.format.label(self.lang);
+                            egui::ComboBox::from_id_salt("output_format")
+                                .selected_text(current_fmt_label)
+                                .width(ui.available_width())
+                                .show_ui(ui, |ui| {
+                                    for &fmt in OutputFormat::ALL {
+                                        ui.selectable_value(&mut self.format, fmt, fmt.label(self.lang));
+                                    }
+                                });
+                        });
+
+                    left.add_space(16.0);
+
+                    let btn_text = if self.is_processing {
+                        self.t("Обработка...", "Processing...")
+                    } else {
+                        self.t("Обработать трек", "Render track")
+                    };
+                    let primary_btn = left.add_enabled(
+                        !self.is_processing,
+                        egui::Button::new(
+                            egui::RichText::new(btn_text)
+                                .size(14.0)
+                                .color(bg),
+                        )
+                        .fill(text_primary)
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(egui::CornerRadius::same(8))
+                        .min_size(egui::vec2(left.available_width(), 40.0)),
+                    );
+                    if primary_btn.clicked() {
+                        self.start_processing(ctx);
+                    }
+
+                    left.add_space(8.0);
+                    left.horizontal(|ui| {
+                        if self.ffmpeg.is_none()
+                            && ui
+                                .add(
+                                    egui::Button::new(self.t("Указать ffmpeg.exe", "Locate ffmpeg.exe"))
+                                        .min_size(egui::vec2(132.0, 32.0)),
+                                )
+                                .clicked()
+                        {
                             if let Some(file) = rfd::FileDialog::new()
-                                .add_filter("Audio / Video", AUDIO_EXTS)
+                                .add_filter("ffmpeg.exe", &["exe"])
                                 .pick_file()
                             {
-                                self.input_path = file.display().to_string();
-                                self.status = format!(
-                                    "{}: {}",
-                                    self.t("Выбран", "Selected"),
-                                    file.file_name().and_then(|s| s.to_str()).unwrap_or("")
-                                );
+                                self.ffmpeg = Some(file);
+                                self.status = self
+                                    .t("FFmpeg подключён", "FFmpeg connected")
+                                    .to_owned();
                             }
                         }
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.input_path)
-                                .desired_width(f32::INFINITY)
-                                .hint_text(hint),
-                        );
-                    });
-                });
 
-                let refresh_lbl = self.t("Обновить", "Refresh");
-                ui.horizontal(|ui| {
-                    ui.label(self.t("Из папки:", "From folder:"));
-                    let empty_msg = self.t("(нет треков рядом с .exe)", "(no tracks next to .exe)");
-                    let pick_msg = self.t("Выбери трек из папки...", "Pick a track from folder...");
-                    let selected_text = self
-                        .selected_folder_idx
-                        .and_then(|idx| self.folder_tracks.get(idx))
-                        .and_then(|p| p.file_name())
-                        .and_then(|s| s.to_str())
-                        .unwrap_or(if self.folder_tracks.is_empty() {
-                            empty_msg
-                        } else {
-                            pick_msg
-                        })
-                        .to_owned();
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(refresh_lbl).clicked() {
-                            self.refresh_folder();
+                        if let Some(out) = &self.last_output {
+                            if ui
+                                .add(
+                                    egui::Button::new(self.t("Показать в папке", "Show in folder"))
+                                        .min_size(egui::vec2(132.0, 32.0)),
+                                )
+                                .clicked()
+                            {
+                                let _ = Command::new("explorer").arg("/select,").arg(out).spawn();
+                            }
                         }
-                        egui::ComboBox::from_id_salt("folder_tracks")
-                            .selected_text(selected_text)
-                            .width(ui.available_width())
-                            .show_ui(ui, |ui| {
-                                for (idx, path) in self.folder_tracks.iter().enumerate() {
-                                    let name = path
-                                        .file_name()
-                                        .and_then(|s| s.to_str())
-                                        .unwrap_or("unknown");
-                                    if ui
-                                        .selectable_label(self.selected_folder_idx == Some(idx), name)
-                                        .clicked()
-                                    {
-                                        self.selected_folder_idx = Some(idx);
-                                        self.input_path = path.display().to_string();
-                                    }
-                                }
+                    });
+
+                    left.add_space(8.0);
+                    left.label(egui::RichText::new(&self.status).size(12.0).color(text_secondary));
+
+                    // RIGHT COLUMN: Searchable 24 Presets + Live Filter Inspector
+                    let right = &mut cols[1];
+                    egui::Frame::new()
+                        .fill(surface)
+                        .stroke(egui::Stroke::new(1.0_f32, border))
+                        .corner_radius(egui::CornerRadius::same(12))
+                        .inner_margin(egui::Margin::same(16))
+                        .show(right, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(self.t("Режимы", "Presets")).size(13.0).color(text_secondary));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(egui::RichText::new("24").size(12.0).color(text_muted));
+                                });
                             });
-                    });
+                            ui.add_space(8.0);
+
+                            let search_hint = self.t("Поиск", "Search");
+                            let clear_lbl = self.t("Сброс", "Clear");
+                            ui.horizontal(|ui| {
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if !self.mode_search.is_empty() && ui.button(clear_lbl).clicked() {
+                                        self.mode_search.clear();
+                                    }
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.mode_search)
+                                            .desired_width(f32::INFINITY)
+                                            .hint_text(search_hint),
+                                    );
+                                });
+                            });
+
+                            ui.add_space(8.0);
+
+                            let query = self.mode_search.trim().to_lowercase();
+                            let words: Vec<&str> = query.split_whitespace().collect();
+                            egui::ScrollArea::vertical()
+                                .max_height(292.0)
+                                .show(ui, |ui| {
+                                    let mut any_shown = false;
+                                    for (idx, mode) in MODES.iter().enumerate() {
+                                        let label = mode.label(self.lang);
+                                        if !words.is_empty() {
+                                            let lower_ru = mode.label_ru.to_lowercase();
+                                            let lower_en = mode.label_en.to_lowercase();
+                                            let matches = words
+                                                .iter()
+                                                .all(|w| lower_ru.contains(w) || lower_en.contains(w));
+                                            if !matches {
+                                                continue;
+                                            }
+                                        }
+                                        any_shown = true;
+                                        let is_sel = self.selected_mode == idx;
+                                        let row_resp = ui.add_sized(
+                                            [ui.available_width(), 28.0],
+                                            egui::Button::new(
+                                                egui::RichText::new(label).size(13.0).color(if is_sel {
+                                                    text_primary
+                                                } else {
+                                                    text_secondary
+                                                }),
+                                            )
+                                            .fill(if is_sel {
+                                                egui::Color32::from_rgb(40, 42, 50)
+                                            } else {
+                                                egui::Color32::TRANSPARENT
+                                            })
+                                            .stroke(if is_sel {
+                                                egui::Stroke::new(1.0_f32, accent)
+                                            } else {
+                                                egui::Stroke::NONE
+                                            })
+                                            .corner_radius(egui::CornerRadius::same(6)),
+                                        );
+                                        if row_resp.clicked() {
+                                            self.selected_mode = idx;
+                                        }
+                                    }
+                                    if !any_shown {
+                                        ui.label(
+                                            egui::RichText::new(self.t("Ничего не найдено", "No matches"))
+                                                .size(13.0)
+                                                .color(text_muted),
+                                        );
+                                    }
+                                });
+
+                            ui.add_space(12.0);
+                            let active_mode = &MODES[self.selected_mode];
+                            egui::Frame::new()
+                                .fill(well)
+                                .stroke(egui::Stroke::new(1.0_f32, border))
+                                .corner_radius(egui::CornerRadius::same(8))
+                                .inner_margin(egui::Margin::same(10))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.label(
+                                        egui::RichText::new(format!("{} {}", active_mode.filter_flag, active_mode.filter_expr))
+                                            .font(egui::FontId::monospace(11.0))
+                                            .color(text_muted),
+                                    );
+                                });
+                        });
                 });
             });
-
-            ui.add_space(6.0);
-
-            // Modes
-            ui.group(|ui| {
-                let search_hint = self.t(
-                    "Умный поиск режима (напр. phonk, саб, 8d)...",
-                    "Smart search (e.g. phonk, sub, 8d)...",
-                );
-                let clear_lbl = self.t("Очистить", "Clear");
-                ui.label(
-                    egui::RichText::new(self.t(
-                        "2. Режим басбуста / эффект (24 режима)",
-                        "2. Bass boost / Effect mode (24 presets)",
-                    ))
-                    .strong(),
-                );
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if !self.mode_search.is_empty() && ui.button(clear_lbl).clicked() {
-                            self.mode_search.clear();
-                        }
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.mode_search)
-                                .desired_width(f32::INFINITY)
-                                .hint_text(search_hint),
-                        );
-                    });
-                });
-                let query = self.mode_search.trim().to_lowercase();
-                let words: Vec<&str> = query.split_whitespace().collect();
-                egui::ScrollArea::vertical()
-                    .max_height(225.0)
-                    .show(ui, |ui| {
-                        let mut any_shown = false;
-                        for (idx, mode) in MODES.iter().enumerate() {
-                            let label = mode.label(self.lang);
-                            if !words.is_empty() {
-                                let lower_ru = mode.label_ru.to_lowercase();
-                                let lower_en = mode.label_en.to_lowercase();
-                                let matches = words
-                                    .iter()
-                                    .all(|w| lower_ru.contains(w) || lower_en.contains(w));
-                                if !matches {
-                                    continue;
-                                }
-                            }
-                            any_shown = true;
-                            ui.selectable_value(&mut self.selected_mode, idx, label);
-                        }
-                        if !any_shown {
-                            ui.label(
-                                egui::RichText::new(self.t("Ничего не найдено", "No matching modes"))
-                                    .color(egui::Color32::GRAY),
-                            );
-                        }
-                    });
-            });
-
-            ui.add_space(6.0);
-
-            // Format
-            ui.group(|ui| {
-                ui.label(egui::RichText::new(self.t("3. Формат файла", "3. Output format")).strong());
-                let current_fmt_label = self.format.label(self.lang);
-                egui::ComboBox::from_id_salt("output_format")
-                    .selected_text(current_fmt_label)
-                    .width(280.0)
-                    .show_ui(ui, |ui| {
-                        for &fmt in OutputFormat::ALL {
-                            ui.selectable_value(&mut self.format, fmt, fmt.label(self.lang));
-                        }
-                    });
-            });
-
-            ui.add_space(10.0);
-
-            // Actions
-            ui.horizontal(|ui| {
-                let btn_text = if self.is_processing {
-                    self.t("Обработка...", "Processing...")
-                } else {
-                    self.t("Сделать басбуст!", "Bass Boost!")
-                };
-                let btn = ui.add_enabled(
-                    !self.is_processing,
-                    egui::Button::new(
-                        egui::RichText::new(btn_text)
-                            .size(15.0)
-                            .strong()
-                            .color(egui::Color32::from_rgb(245, 248, 255)),
-                    )
-                    .fill(egui::Color32::from_rgb(59, 118, 246))
-                    .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(40, 82, 185)))
-                    .min_size(egui::vec2(180.0, 36.0)),
-                );
-                if btn.clicked() {
-                    self.start_processing(ctx);
-                }
-
-                if self.ffmpeg.is_none() {
-                    if ui
-                        .add(
-                            egui::Button::new(self.t("Указать ffmpeg.exe...", "Locate ffmpeg.exe..."))
-                                .min_size(egui::vec2(140.0, 36.0)),
-                        )
-                        .clicked()
-                    {
-                        if let Some(file) = rfd::FileDialog::new()
-                            .add_filter("ffmpeg.exe", &["exe"])
-                            .pick_file()
-                        {
-                            self.ffmpeg = Some(file);
-                            self.status = self
-                                .t("FFmpeg подключён! Можно жать кнопку.", "FFmpeg connected! Ready.")
-                                .to_owned();
-                        }
-                    }
-                }
-
-                if let Some(out) = &self.last_output {
-                    if ui
-                        .add(
-                            egui::Button::new(self.t("Показать в папке", "Show in folder"))
-                                .min_size(egui::vec2(130.0, 36.0)),
-                        )
-                        .clicked()
-                    {
-                        let _ = Command::new("explorer").arg("/select,").arg(out).spawn();
-                    }
-                }
-            });
-
-            ui.add_space(6.0);
-            ui.label(&self.status);
-        });
 
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let painter = ctx.layer_painter(egui::LayerId::new(
@@ -919,14 +952,20 @@ impl eframe::App for BassBoostApp {
             painter.rect_filled(
                 rect,
                 0.0,
-                egui::Color32::from_rgba_unmultiplied(124, 58, 237, 60),
+                egui::Color32::from_rgba_unmultiplied(20, 20, 22, 210),
+            );
+            painter.rect_stroke(
+                rect.shrink(16.0),
+                egui::CornerRadius::same(12),
+                egui::Stroke::new(1.5_f32, accent),
+                egui::StrokeKind::Inside,
             );
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
-                self.t("Отпусти файл сюда!", "Drop file here!"),
-                egui::FontId::proportional(24.0),
-                egui::Color32::WHITE,
+                self.t("Отпусти файл сюда", "Drop file here"),
+                egui::FontId::proportional(20.0),
+                text_primary,
             );
         }
     }
@@ -935,8 +974,8 @@ impl eframe::App for BassBoostApp {
 fn main() -> eframe::Result<()> {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).ok();
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([620.0, 690.0])
-        .with_min_inner_size([520.0, 580.0])
+        .with_inner_size([780.0, 540.0])
+        .with_min_inner_size([680.0, 500.0])
         .with_drag_and_drop(true);
     if let Some(icon_data) = icon {
         viewport = viewport.with_icon(icon_data);
@@ -949,37 +988,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "BassBoost Studio",
         options,
-        Box::new(|cc| {
-            let mut visuals = egui::Visuals::dark();
-            let bg = egui::Color32::from_rgb(20, 23, 32);
-            let card = egui::Color32::from_rgb(28, 32, 44);
-            let well = egui::Color32::from_rgb(14, 17, 24);
-            let rule = egui::Color32::from_rgb(46, 54, 74);
-            let cobalt = egui::Color32::from_rgb(59, 118, 246);
-            let ink = egui::Color32::from_rgb(236, 241, 250);
-
-            visuals.panel_fill = bg;
-            visuals.window_fill = card;
-            visuals.extreme_bg_color = well;
-            visuals.faint_bg_color = card;
-            visuals.selection.bg_fill = cobalt;
-            visuals.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(138, 184, 255));
-            visuals.widgets.noninteractive.bg_fill = card;
-            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, rule);
-            visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, ink);
-            visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(6);
-            visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(33, 38, 52);
-            visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, rule);
-            visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(6);
-            visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(42, 49, 68);
-            visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, cobalt);
-            visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(6);
-            visuals.widgets.active.bg_fill = egui::Color32::from_rgb(26, 30, 42);
-            visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, cobalt);
-            visuals.widgets.active.corner_radius = egui::CornerRadius::same(6);
-
-            cc.egui_ctx.set_visuals(visuals);
-            Ok(Box::new(BassBoostApp::new()))
-        }),
+        Box::new(|_cc| Ok(Box::new(BassBoostApp::new()))),
     )
 }
