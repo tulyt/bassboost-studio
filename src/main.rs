@@ -487,11 +487,12 @@ impl eframe::App for BassBoostApp {
             // Track selection
             ui.group(|ui| {
                 ui.label(egui::RichText::new(self.t("1. Трек", "1. Track")).strong());
+                let hint = self.t("Путь к аудиофайлу...", "Path to audio file...");
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.input_path)
                             .desired_width(f32::INFINITY)
-                            .hint_text(self.t("Путь к аудиофайлу...", "Path to audio file...")),
+                            .hint_text(hint),
                     );
                     if ui.button(self.t("Выбрать файл...", "Browse...")).clicked() {
                         if let Some(file) = rfd::FileDialog::new()
@@ -577,18 +578,12 @@ impl eframe::App for BassBoostApp {
             // Format
             ui.group(|ui| {
                 ui.label(egui::RichText::new(self.t("3. Формат файла", "3. Output format")).strong());
+                let flac_lbl = self.t("FLAC (без потерь)", "FLAC (lossless)");
+                let wav_lbl = self.t("WAV (без сжатия)", "WAV (uncompressed)");
                 ui.horizontal(|ui| {
                     ui.radio_value(&mut self.format, OutputFormat::Mp3, "MP3 (320 kbps)");
-                    ui.radio_value(
-                        &mut self.format,
-                        OutputFormat::Flac,
-                        self.t("FLAC (без потерь)", "FLAC (lossless)"),
-                    );
-                    ui.radio_value(
-                        &mut self.format,
-                        OutputFormat::Wav,
-                        self.t("WAV (без сжатия)", "WAV (uncompressed)"),
-                    );
+                    ui.radio_value(&mut self.format, OutputFormat::Flac, flac_lbl);
+                    ui.radio_value(&mut self.format, OutputFormat::Wav, wav_lbl);
                 });
             });
 
