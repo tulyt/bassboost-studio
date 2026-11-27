@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="BassBoost Studio: native Windows audio engine written in Rust with 24 presets and 7 export formats powered by FFmpeg.">
   <title>BassBoost Studio: Audio Engine for Windows</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <header class="topbar">
@@ -321,9 +321,9 @@
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
       function render() {
-        const rect = canvas.parentElement.getBoundingClientRect();
+        const rect = canvas.getBoundingClientRect();
         const w = Math.max(1, Math.floor(rect.width));
-        const h = Math.max(1, Math.floor(rect.height));
+        const h = Math.min(900, Math.max(1, Math.floor(rect.height)));
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const pw = Math.floor(w * dpr);
         const ph = Math.floor(h * dpr);
