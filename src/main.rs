@@ -1037,6 +1037,20 @@ struct BassBoostApp {
     theme_menu_open: bool,
     theme_menu_anim: f32,
     preview_theme: Option<Md3Theme>,
+    cur_palette: [[f32; 3]; 8],
+}
+
+fn palette_to_arr(theme: Md3Theme) -> [[f32; 3]; 8] {
+    let (a, b, c, d, e, f, g, h) = theme.colors();
+    [a, b, c, d, e, f, g, h].map(|col| [col.r() as f32, col.g() as f32, col.b() as f32])
+}
+
+fn arr_to_color(rgb: [f32; 3]) -> egui::Color32 {
+    egui::Color32::from_rgb(
+        rgb[0].round().clamp(0.0, 255.0) as u8,
+        rgb[1].round().clamp(0.0, 255.0) as u8,
+        rgb[2].round().clamp(0.0, 255.0) as u8,
+    )
 }
 
 impl BassBoostApp {
@@ -1094,8 +1108,10 @@ impl BassBoostApp {
             theme_menu_open: false,
             theme_menu_anim: 0.0,
             preview_theme: None,
+            cur_palette: palette_to_arr(Md3Theme::Lilac),
         };
         app.load_settings();
+        app.cur_palette = palette_to_arr(app.theme);
         app
     }
 
@@ -1669,10 +1685,39 @@ impl eframe::App for BassBoostApp {
         }
 
         let mut visuals = egui::Visuals::dark();
-        // Material Design 3 (Dynamic Tonal Palette)
+        // Material Design 3 (Dynamic Tonal Palette with smooth crossfade)
         let active_theme = self.preview_theme.unwrap_or(self.theme);
-        let (bg, surface, well, bar_bg, accent, on_primary, secondary_container, on_secondary_container) =
-            active_theme.colors();
+        let target_pal = palette_to_arr(active_theme);
+        let now_col = ctx.input(|i| i.time);
+        let dt_col = if self.last_time == 0.0 {
+            0.016_f32
+        } else {
+            (now_col - self.last_time).clamp(0.001, 0.05) as f32
+        };
+        let col_k = 1.0 - (-dt_col * 11.0).exp();
+        let mut col_animating = false;
+        for i in 0..8 {
+            for ch in 0..3 {
+                let diff = target_pal[i][ch] - self.cur_palette[i][ch];
+                if diff.abs() > 0.4 {
+                    self.cur_palette[i][ch] += diff * col_k;
+                    col_animating = true;
+                } else {
+                    self.cur_palette[i][ch] = target_pal[i][ch];
+                }
+            }
+        }
+        if col_animating {
+            ctx.request_repaint();
+        }
+        let bg = arr_to_color(self.cur_palette[0]);
+        let surface = arr_to_color(self.cur_palette[1]);
+        let well = arr_to_color(self.cur_palette[2]);
+        let bar_bg = arr_to_color(self.cur_palette[3]);
+        let accent = arr_to_color(self.cur_palette[4]);
+        let on_primary = arr_to_color(self.cur_palette[5]);
+        let secondary_container = arr_to_color(self.cur_palette[6]);
+        let on_secondary_container = arr_to_color(self.cur_palette[7]);
         let text_primary = egui::Color32::from_rgb(230, 224, 233);
         let text_secondary = egui::Color32::from_rgb(202, 196, 208);
         let text_muted = egui::Color32::from_rgb(147, 143, 153);
