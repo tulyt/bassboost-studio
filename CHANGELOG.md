@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to **BassBoost Studio** are documented in this file.
+
+## [0.7.0] — 2026-11-28
+### Added / Добавлено
+- **10 Material Design 3 Color Themes** (`Lilac`, `Ocean`, `Cyan`, `Mint`, `Emerald`, `Gold`, `Orange`, `Peach`, `Crimson`, `Mono`) in a compact dropdown with **live hover preview** and **smooth palette crossfade**.
+- **Batch Folder Processing** (`Batch folder (N)`) outputting to `bassboosted/` with a live progress bar and **Cancel** button.
+- **User Presets & ★ Favorite Modes** — save/load custom configurations and pin favorite modes to the top of the list.
+- **Fine Audio Controls:** selectable sub-bass frequency (`35 / 50 / 65 / 80 Hz`), Treble slider (`-6..+12 dB`), True-Peak Anti-Clip limiter (`-1 dBTP`), and ID3 tags / album cover art preservation.
+- **Trim (`From / To`) + Fade In / Fade Out** and post-render EBU R128 loudness measurement (`LUFS / dBTP`).
+- **Maximized Startup** — window opens maximized by default.
+- **MD3 Website Redesign** (`docs/`) matching the desktop app.
+
+## [0.6.x]
+### Added / Добавлено
+- Interactive **8D Trajectory Pad** (`L <-> R` mouse drawing) and 8D speed slider (`0.05–1.50 Hz`).
+- Dynamic **Slow -> Fast Ramp** and **Fast -> Slow Drop** tempo modes with configurable switches (`1x–8x`) and animated MD3 wave indicator.
+- Folder picker & track scanner with smart empty-folder handling.
+- **44 audio modes** with multi-effect stacking (up to 3) and **7 export formats**.

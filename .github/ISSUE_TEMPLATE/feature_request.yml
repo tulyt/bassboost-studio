@@ -1,0 +1,12 @@
+name: Feature / New Mode Request
+description: Suggest a new audio mode, UI improvement, or feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Describe your idea
+      description: What audio effect or UI feature would you like to see?
+    validations:
+      required: true
