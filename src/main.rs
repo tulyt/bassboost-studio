@@ -3,7 +3,9 @@
 use eframe::egui;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
 use std::thread;
 
 #[cfg(target_os = "windows")]
@@ -764,6 +766,155 @@ fn draw_md3_lobe_shape(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+#[derive(Clone)]
+struct UserPreset {
+    name: String,
+    modes: Vec<usize>,
+    multi_mode: bool,
+    volume_level: u8,
+    bass_level: u8,
+    sub_hz: u16,
+    treble_db: f32,
+    format_idx: usize,
+    pan_idx: usize,
+    speed_8d: f32,
+    tempo_switches: u8,
+}
+
+impl UserPreset {
+    fn to_line(&self) -> String {
+        let modes_str = self
+            .modes
+            .iter()
+            .map(|m| m.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let safe_name = self.name.replace('|', " ").replace('\n', " ");
+        format!(
+            "{}|{}|{}|{}|{}|{}|{:.1}|{}|{}|{:.2}|{}",
+            safe_name,
+            modes_str,
+            self.multi_mode,
+            self.volume_level,
+            self.bass_level,
+            self.sub_hz,
+            self.treble_db,
+            self.format_idx,
+            self.pan_idx,
+            self.speed_8d,
+            self.tempo_switches
+        )
+    }
+
+    fn from_line(s: &str) -> Option<Self> {
+        let p: Vec<&str> = s.split('|').collect();
+        if p.len() < 11 {
+            return None;
+        }
+        let name = p[0].trim().to_owned();
+        if name.is_empty() {
+            return None;
+        }
+        let modes: Vec<usize> = p[1]
+            .split(',')
+            .filter_map(|x| x.trim().parse::<usize>().ok())
+            .filter(|&i| i < MODES.len())
+            .collect();
+        if modes.is_empty() {
+            return None;
+        }
+        Some(Self {
+            name,
+            modes,
+            multi_mode: p[2] == "true",
+            volume_level: p[3].parse::<u8>().ok()?.clamp(1, 60),
+            bass_level: p[4].parse::<u8>().ok()?.clamp(1, 60),
+            sub_hz: p[5].parse::<u16>().ok()?.clamp(30, 100),
+            treble_db: p[6].parse::<f32>().ok()?.clamp(-6.0, 12.0),
+            format_idx: p[7].parse::<usize>().unwrap_or(0),
+            pan_idx: p[8].parse::<usize>().unwrap_or(0),
+            speed_8d: p[9].parse::<f32>().unwrap_or(0.25).clamp(0.05, 1.50),
+            tempo_switches: p[10].parse::<u8>().unwrap_or(1).clamp(1, 8),
+        })
+    }
+}
+
+fn parse_time_sec(s: &str) -> Option<f64> {
+    let t = s.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = t.split(':').collect();
+    match parts.len() {
+        1 => parts[0].replace(',', ".").parse::<f64>().ok().filter(|&v| v >= 0.0),
+        2 => {
+            let m = parts[0].parse::<f64>().ok()?;
+            let sec = parts[1].replace(',', ".").parse::<f64>().ok()?;
+            Some((m * 60.0 + sec).max(0.0))
+        }
+        3 => {
+            let h = parts[0].parse::<f64>().ok()?;
+            let m = parts[1].parse::<f64>().ok()?;
+            let sec = parts[2].replace(',', ".").parse::<f64>().ok()?;
+            Some((h * 3600.0 + m * 60.0 + sec).max(0.0))
+        }
+        _ => None,
+    }
+}
+
+fn measure_loudness(ffmpeg: &std::path::Path, path: &std::path::Path) -> Option<(f32, f32)> {
+    let mut cmd = Command::new(ffmpeg);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+    let out = cmd
+        .args(["-hide_banner", "-nostats", "-i"])
+        .arg(path)
+        .args(["-af", "ebur128=peak=true", "-f", "null", "-"])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stderr);
+    let mut lufs: Option<f32> = None;
+    let mut peak: Option<f32> = None;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("I:") {
+            if let Some(num) = rest.split_whitespace().next().and_then(|v| v.parse::<f32>().ok()) {
+                lufs = Some(num);
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("Peak:") {
+            if let Some(num) = rest.split_whitespace().next().and_then(|v| v.parse::<f32>().ok()) {
+                peak = Some(num);
+            }
+        }
+    }
+    Some((lufs?, peak?))
+}
+
+fn draw_star(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    r_outer: f32,
+    filled: bool,
+    color: egui::Color32,
+) {
+    let r_inner = r_outer * 0.44;
+    let mut pts = Vec::with_capacity(10);
+    for i in 0..10 {
+        let angle = (i as f32 * std::f32::consts::PI / 5.0) - std::f32::consts::FRAC_PI_2;
+        let r = if i % 2 == 0 { r_outer } else { r_inner };
+        pts.push(egui::pos2(center.x + angle.cos() * r, center.y + angle.sin() * r));
+    }
+    if filled {
+        painter.add(egui::Shape::convex_polygon(pts.clone(), color, egui::Stroke::NONE));
+        // Also outline so concave star vertices look crisp
+        pts.push(pts[0]);
+        painter.add(egui::Shape::line(pts, egui::Stroke::new(1.0_f32, color)));
+    } else {
+        pts.push(pts[0]);
+        painter.add(egui::Shape::line(pts, egui::Stroke::new(1.2_f32, color)));
+    }
+}
+
 struct BassBoostApp {
     lang: Lang,
     theme: Md3Theme,
@@ -779,12 +930,27 @@ struct BassBoostApp {
     tempo_switches: u8,
     volume_level: u8,
     bass_level: u8,
+    sub_hz: u16,
+    treble_db: f32,
+    anti_clip: bool,
+    keep_metadata: bool,
+    trim_start: String,
+    trim_end: String,
+    fade_in_sec: f32,
+    fade_out_sec: f32,
+    favorites: Vec<usize>,
+    presets: Vec<UserPreset>,
+    selected_preset_idx: Option<usize>,
+    preset_name_buf: String,
     mode_search: String,
     format: OutputFormat,
     status: String,
     is_processing: bool,
     last_output: Option<PathBuf>,
-    rx: Option<Receiver<Result<PathBuf, String>>>,
+    rx: Option<Receiver<Result<(PathBuf, Option<(f32, f32)>), String>>>,
+    batch_done: Arc<AtomicUsize>,
+    batch_total: Arc<AtomicUsize>,
+    cancel_flag: Arc<AtomicBool>,
     smooth_mx: f32,
     smooth_my: f32,
     lens_alpha: f32,
@@ -818,12 +984,27 @@ impl BassBoostApp {
             tempo_switches: 1,
             volume_level: 30,
             bass_level: 30,
+            sub_hz: 50,
+            treble_db: 0.0,
+            anti_clip: false,
+            keep_metadata: true,
+            trim_start: String::new(),
+            trim_end: String::new(),
+            fade_in_sec: 0.0,
+            fade_out_sec: 0.0,
+            favorites: Vec::new(),
+            presets: Vec::new(),
+            selected_preset_idx: None,
+            preset_name_buf: String::new(),
             mode_search: String::new(),
             format: OutputFormat::Mp3,
             status: "Перетащи трек в окно или выбери файл".to_owned(),
             is_processing: false,
             last_output: None,
             rx: None,
+            batch_done: Arc::new(AtomicUsize::new(0)),
+            batch_total: Arc::new(AtomicUsize::new(0)),
+            cancel_flag: Arc::new(AtomicBool::new(false)),
             smooth_mx: 400.0,
             smooth_my: 300.0,
             lens_alpha: 0.0,
@@ -884,6 +1065,30 @@ impl BassBoostApp {
                             self.tempo_switches = val.clamp(1, 8);
                         }
                     }
+                    "sub_hz" => {
+                        if let Ok(val) = v.parse::<u16>() {
+                            self.sub_hz = val.clamp(30, 100);
+                        }
+                    }
+                    "treble_db" => {
+                        if let Ok(val) = v.parse::<f32>() {
+                            self.treble_db = val.clamp(-6.0, 12.0);
+                        }
+                    }
+                    "anti_clip" => self.anti_clip = v == "true",
+                    "keep_metadata" => self.keep_metadata = v == "true",
+                    "favorites" => {
+                        self.favorites = v
+                            .split(',')
+                            .filter_map(|x| x.trim().parse::<usize>().ok())
+                            .filter(|&i| i < MODES.len())
+                            .collect();
+                    }
+                    "preset" => {
+                        if let Some(p) = UserPreset::from_line(v) {
+                            self.presets.push(p);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -908,8 +1113,14 @@ impl BassBoostApp {
             .iter()
             .position(|&p| p == self.pan_8d)
             .unwrap_or(0);
-        let data = format!(
-            "lang={}\ntheme={}\nformat={}\nvolume={}\nbass={}\nspeed_8d={:.2}\npan_8d={}\nmulti_mode={}\ntempo_switches={}\n",
+        let favs = self
+            .favorites
+            .iter()
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut data = format!(
+            "lang={}\ntheme={}\nformat={}\nvolume={}\nbass={}\nspeed_8d={:.2}\npan_8d={}\nmulti_mode={}\ntempo_switches={}\nsub_hz={}\ntreble_db={:.1}\nanti_clip={}\nkeep_metadata={}\nfavorites={}\n",
             if self.lang == Lang::En { "en" } else { "ru" },
             self.theme.as_str(),
             fmt_idx,
@@ -918,8 +1129,16 @@ impl BassBoostApp {
             self.speed_8d,
             pan_idx,
             self.multi_mode,
-            self.tempo_switches
+            self.tempo_switches,
+            self.sub_hz,
+            self.treble_db,
+            self.anti_clip,
+            self.keep_metadata,
+            favs
         );
+        for p in &self.presets {
+            data.push_str(&format!("preset={}\n", p.to_line()));
+        }
         let _ = std::fs::write(path, data);
     }
 
@@ -960,7 +1179,7 @@ impl BassBoostApp {
         self.selected_folder_idx = None;
     }
 
-    fn start_processing(&mut self, ctx: &egui::Context) {
+    fn start_processing(&mut self, ctx: &egui::Context, force_folder: bool) {
         let raw = self.input_path.trim().trim_matches('"');
         if raw.is_empty() {
             self.status = self
@@ -971,7 +1190,12 @@ impl BassBoostApp {
                 .to_owned();
             return;
         }
-        let input = PathBuf::from(raw);
+        let mut input = PathBuf::from(raw);
+        if force_folder && input.is_file() {
+            if let Some(parent) = input.parent() {
+                input = parent.to_path_buf();
+            }
+        }
         if !input.exists() {
             self.status = format!(
                 "{}: {}",
@@ -1052,6 +1276,15 @@ impl BassBoostApp {
         let tempo_switches = self.tempo_switches;
         let extra_bass_db = (self.bass_level as f32 - 30.0) * 0.6;
         let volume_db = (self.volume_level as f32 - 30.0) * 0.65;
+        let sub_hz = self.sub_hz;
+        let treble_db = self.treble_db;
+        let anti_clip = self.anti_clip;
+        let keep_metadata = self.keep_metadata;
+        let trim_start_sec = parse_time_sec(&self.trim_start);
+        let trim_end_sec = parse_time_sec(&self.trim_end);
+        let fade_in_sec = self.fade_in_sec;
+        let fade_out_sec = self.fade_out_sec;
+        let out_is_wav = self.format.ext() == "wav";
 
         let stem = input
             .file_stem()
@@ -1091,10 +1324,30 @@ impl BassBoostApp {
             output.clone()
         };
 
+        self.batch_done.store(0, Ordering::Relaxed);
+        self.batch_total.store(jobs.len(), Ordering::Relaxed);
+        self.cancel_flag.store(false, Ordering::Relaxed);
+        let done_arc = Arc::clone(&self.batch_done);
+        let cancel_arc = Arc::clone(&self.cancel_flag);
+        let cancelled_msg = self.t("Отменено", "Cancelled").to_owned();
+
         let ctx_clone = ctx.clone();
         thread::spawn(move || {
             let total_jobs = jobs.len();
             for (job_i, (job_in, job_out)) in jobs.into_iter().enumerate() {
+                if cancel_arc.load(Ordering::Relaxed) {
+                    let _ = tx.send(Err(cancelled_msg));
+                    ctx_clone.request_repaint();
+                    return;
+                }
+                let raw_dur = probe_duration(&ffmpeg, &job_in);
+                let eff_dur = match (trim_start_sec, trim_end_sec) {
+                    (Some(s), Some(e)) if e > s => (e - s).min((raw_dur - s).max(1.0)),
+                    (Some(s), _) => (raw_dur - s).max(1.0),
+                    (None, Some(e)) if e > 0.2 => e.min(raw_dur),
+                    _ => raw_dur,
+                };
+
                 let mut stages: Vec<String> = Vec::with_capacity(ordered.len());
                 let total = ordered.len();
                 for (stage_i, &mode_idx) in ordered.iter().enumerate() {
@@ -1117,7 +1370,7 @@ impl BassBoostApp {
                             (false, pan_8d.build_filter(speed_8d))
                         }
                     } else if mode.filter_expr == "DYNAMIC_SLOW_TO_FAST" || mode.filter_expr == "DYNAMIC_FAST_TO_SLOW" {
-                        let dur = probe_duration(&ffmpeg, &job_in);
+                        let dur = eff_dur;
                         let slow_first = mode.filter_expr == "DYNAMIC_SLOW_TO_FAST";
                         let n = (tempo_switches as usize + 1).clamp(2, 9);
                         let split_labels: String = (0..n).map(|k| format!("[ts{k}]")).collect();
@@ -1163,35 +1416,82 @@ impl BassBoostApp {
 
                 let mut post_filters: Vec<String> = Vec::new();
                 if extra_bass_db.abs() > 0.2 {
-                    post_filters.push(format!("bass=g={extra_bass_db:.1}:f=75:w=0.6"));
+                    post_filters.push(format!("bass=g={extra_bass_db:.1}:f={sub_hz}:w=0.6"));
+                }
+                if treble_db.abs() > 0.2 {
+                    post_filters.push(format!("treble=g={treble_db:.1}:f=6500:w=0.5"));
                 }
                 if volume_db.abs() > 0.2 {
                     post_filters.push(format!("volume={volume_db:.1}dB"));
+                }
+                if fade_in_sec > 0.05 {
+                    post_filters.push(format!("afade=t=in:st=0:d={fade_in_sec:.2}"));
+                }
+                if fade_out_sec > 0.05 {
+                    let st = (eff_dur - fade_out_sec as f64).max(0.0);
+                    post_filters.push(format!("afade=t=out:st={st:.2}:d={fade_out_sec:.2}"));
+                }
+                if anti_clip {
+                    post_filters.push("alimiter=limit=0.89:attack=2:release=50".to_owned());
                 }
                 if !post_filters.is_empty() {
                     let last_idx = stages.len() - 1;
                     stages[last_idx] = format!("{},{}", stages[last_idx], post_filters.join(","));
                 }
+                let last_idx = stages.len() - 1;
+                stages[last_idx] = format!("{}[aout]", stages[last_idx]);
 
-                let filter_flag = "-filter_complex".to_owned();
                 let filter_expr = stages.join(";");
 
                 let mut cmd = Command::new(&ffmpeg);
                 #[cfg(target_os = "windows")]
                 cmd.creation_flags(0x08000000);
 
-                cmd.arg("-y")
-                    .arg("-i")
+                cmd.arg("-y");
+                if let Some(s) = trim_start_sec {
+                    cmd.arg("-ss").arg(format!("{s:.3}"));
+                }
+                if let Some(e) = trim_end_sec {
+                    let dur_arg = match trim_start_sec {
+                        Some(s) if e > s => e - s,
+                        _ => e,
+                    };
+                    if dur_arg > 0.1 {
+                        cmd.arg("-t").arg(format!("{dur_arg:.3}"));
+                    }
+                }
+                cmd.arg("-i")
                     .arg(&job_in)
-                    .arg(&filter_flag)
-                    .arg(&filter_expr);
+                    .arg("-filter_complex")
+                    .arg(&filter_expr)
+                    .arg("-map")
+                    .arg("[aout]");
+
+                let in_ext = job_in
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .unwrap_or_default();
+                let is_video_src = matches!(in_ext.as_str(), "mp4" | "mkv" | "webm" | "mov");
+                if keep_metadata {
+                    cmd.arg("-map_metadata").arg("0");
+                    if !out_is_wav && !is_video_src {
+                        cmd.args(["-map", "0:v?", "-c:v", "copy"]);
+                    }
+                } else {
+                    cmd.args(["-map_metadata", "-1"]);
+                }
+
                 for arg in &codec_args {
                     cmd.arg(arg);
                 }
                 cmd.arg(&job_out);
 
                 match cmd.output() {
-                    Ok(out) if out.status.success() => {}
+                    Ok(out) if out.status.success() => {
+                        done_arc.store(job_i + 1, Ordering::Relaxed);
+                        ctx_clone.request_repaint();
+                    }
                     Ok(out) => {
                         let err = String::from_utf8_lossy(&out.stderr);
                         let tail = err
@@ -1219,7 +1519,12 @@ impl BassBoostApp {
                     }
                 }
             }
-            let _ = tx.send(Ok(final_target));
+            let loudness = if total_jobs == 1 {
+                measure_loudness(&ffmpeg, &final_target)
+            } else {
+                None
+            };
+            let _ = tx.send(Ok((final_target, loudness)));
             ctx_clone.request_repaint();
         });
     }
@@ -1232,12 +1537,19 @@ impl eframe::App for BassBoostApp {
                 self.is_processing = false;
                 self.rx = None;
                 match result {
-                    Ok(out) => {
-                        self.status = format!(
-                            "{}: {}",
-                            self.t("Готово", "Done"),
-                            out.file_name().and_then(|s| s.to_str()).unwrap_or("")
-                        );
+                    Ok((out, loudness)) => {
+                        let name = out.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                        self.status = if let Some((lufs, peak)) = loudness {
+                            format!(
+                                "{}: {}  •  {:.1} LUFS / {:.1} dBTP",
+                                self.t("Готово", "Done"),
+                                name,
+                                lufs,
+                                peak
+                            )
+                        } else {
+                            format!("{}: {}", self.t("Готово", "Done"), name)
+                        };
                         self.last_output = Some(out);
                         self.refresh_folder();
                     }
@@ -1410,7 +1722,58 @@ impl eframe::App for BassBoostApp {
                         .sense(egui::Sense::click()),
                     );
                     if (cookie_resp.clicked() || lbl_resp.clicked()) && !self.is_processing {
-                        self.start_processing(ctx);
+                        self.start_processing(ctx, false);
+                    }
+
+                    if !self.is_processing && self.folder_tracks.len() > 1 {
+                        let folder_btn = format!(
+                            "{} ({})",
+                            self.t("Вся папка", "Batch folder"),
+                            self.folder_tracks.len()
+                        );
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(folder_btn)
+                                        .size(12.0)
+                                        .color(on_secondary_container),
+                                )
+                                .fill(secondary_container)
+                                .corner_radius(egui::CornerRadius::same(12))
+                                .min_size(egui::vec2(120.0, 38.0)),
+                            )
+                            .clicked()
+                        {
+                            self.start_processing(ctx, true);
+                        }
+                    }
+
+                    if self.is_processing {
+                        let done = self.batch_done.load(Ordering::Relaxed);
+                        let total = self.batch_total.load(Ordering::Relaxed).max(1);
+                        if total > 1 {
+                            let frac = (done as f32 / total as f32).clamp(0.0, 1.0);
+                            ui.add(
+                                egui::ProgressBar::new(frac)
+                                    .desired_width(120.0)
+                                    .text(format!("{done}/{total}")),
+                            );
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(self.t("Отмена", "Cancel"))
+                                        .size(12.0)
+                                        .color(text_primary),
+                                )
+                                .fill(well)
+                                .corner_radius(egui::CornerRadius::same(12))
+                                .min_size(egui::vec2(76.0, 34.0)),
+                            )
+                            .clicked()
+                        {
+                            self.cancel_flag.store(true, Ordering::Relaxed);
+                        }
                     }
 
                     if self.ffmpeg.is_none()
@@ -1737,6 +2100,83 @@ impl eframe::App for BassBoostApp {
                                         self.save_settings();
                                     }
 
+                                    ui.add_space(4.0);
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new(self.t("Частота саба", "Sub-bass")).size(12.0).color(text_secondary));
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            for &hz in &[80_u16, 65, 50, 35] {
+                                                let active = self.sub_hz == hz;
+                                                if ui
+                                                    .add(
+                                                        egui::Button::new(
+                                                            egui::RichText::new(format!("{hz}Hz"))
+                                                                .size(10.5)
+                                                                .color(if active { on_primary } else { text_secondary }),
+                                                        )
+                                                        .fill(if active { accent } else { well })
+                                                        .corner_radius(egui::CornerRadius::same(8))
+                                                        .min_size(egui::vec2(38.0, 20.0)),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    self.sub_hz = hz;
+                                                    self.save_settings();
+                                                }
+                                            }
+                                        });
+                                    });
+
+                                    ui.add_space(4.0);
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new(self.t("Высокие (Treble)", "Treble")).size(12.0).color(text_secondary));
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            ui.label(egui::RichText::new(format!("{:+.1} dB", self.treble_db)).size(12.0).color(text_muted));
+                                        });
+                                    });
+                                    ui.spacing_mut().slider_width = (ui.available_width() - 10.0).max(100.0);
+                                    if ui.add(egui::Slider::new(&mut self.treble_db, -6.0_f32..=12.0_f32).show_value(false)).changed() {
+                                        self.save_settings();
+                                    }
+
+                                    ui.add_space(4.0);
+                                    let anti_clip_lbl = self.t("Без клиппинга", "Anti-clip");
+                                    let tags_lbl = self.t("Теги и обложка", "Tags & cover");
+                                    ui.horizontal(|ui| {
+                                        if ui.checkbox(&mut self.anti_clip, anti_clip_lbl).changed() {
+                                            self.save_settings();
+                                        }
+                                        if ui.checkbox(&mut self.keep_metadata, tags_lbl).changed() {
+                                            self.save_settings();
+                                        }
+                                    });
+
+                                    ui.add_space(6.0);
+                                    ui.label(egui::RichText::new(self.t("Обрезка и Fade", "Trim & Fade")).size(12.0).color(text_secondary));
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new(self.t("От", "From")).size(11.0).color(text_muted));
+                                        ui.add(
+                                            egui::TextEdit::singleline(&mut self.trim_start)
+                                                .desired_width(58.0)
+                                                .hint_text("0:00"),
+                                        );
+                                        ui.label(egui::RichText::new(self.t("До", "To")).size(11.0).color(text_muted));
+                                        ui.add(
+                                            egui::TextEdit::singleline(&mut self.trim_end)
+                                                .desired_width(58.0)
+                                                .hint_text("1:30"),
+                                        );
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new(format!("Fade In {:.1}s", self.fade_in_sec)).size(11.0).color(text_muted));
+                                        ui.spacing_mut().slider_width = 72.0;
+                                        ui.add(egui::Slider::new(&mut self.fade_in_sec, 0.0_f32..=8.0_f32).show_value(false));
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new(format!("Fade Out {:.1}s", self.fade_out_sec)).size(11.0).color(text_muted));
+                                        ui.spacing_mut().slider_width = 66.0;
+                                        ui.add(egui::Slider::new(&mut self.fade_out_sec, 0.0_f32..=8.0_f32).show_value(false));
+                                    });
+
                                     if self.has_tempo_ramp_selected() {
                                         ui.add_space(8.0);
                                         ui.horizontal(|ui| {
@@ -1916,6 +2356,103 @@ impl eframe::App for BassBoostApp {
                                                 .color(accent),
                                         );
                                     }
+                                    ui.add_space(6.0);
+                                    // User Presets bar
+                                    let preset_hint = self.t("Имя пресета...", "Preset name...");
+                                    ui.horizontal(|ui| {
+                                        ui.add(
+                                            egui::TextEdit::singleline(&mut self.preset_name_buf)
+                                                .desired_width(110.0)
+                                                .hint_text(preset_hint),
+                                        );
+                                        if ui
+                                            .add_enabled(
+                                                !self.preset_name_buf.trim().is_empty(),
+                                                egui::Button::new(self.t("Сохранить", "Save")),
+                                            )
+                                            .clicked()
+                                        {
+                                            let fmt_idx = OutputFormat::ALL
+                                                .iter()
+                                                .position(|&f| f == self.format)
+                                                .unwrap_or(0);
+                                            let pan_idx = Pan8D::ALL
+                                                .iter()
+                                                .position(|&p| p == self.pan_8d)
+                                                .unwrap_or(0);
+                                            let preset = UserPreset {
+                                                name: self.preset_name_buf.trim().to_owned(),
+                                                modes: self.selected_modes.clone(),
+                                                multi_mode: self.multi_mode,
+                                                volume_level: self.volume_level,
+                                                bass_level: self.bass_level,
+                                                sub_hz: self.sub_hz,
+                                                treble_db: self.treble_db,
+                                                format_idx: fmt_idx,
+                                                pan_idx,
+                                                speed_8d: self.speed_8d,
+                                                tempo_switches: self.tempo_switches,
+                                            };
+                                            if let Some(existing) = self.presets.iter().position(|p| p.name == preset.name) {
+                                                self.presets[existing] = preset;
+                                                self.selected_preset_idx = Some(existing);
+                                            } else {
+                                                self.presets.push(preset);
+                                                self.selected_preset_idx = Some(self.presets.len() - 1);
+                                            }
+                                            self.preset_name_buf.clear();
+                                            self.save_settings();
+                                        }
+
+                                        let preset_label = self
+                                            .selected_preset_idx
+                                            .and_then(|i| self.presets.get(i))
+                                            .map(|p| p.name.as_str())
+                                            .unwrap_or(self.t("Пресеты", "Presets"));
+                                        let mut apply_idx: Option<usize> = None;
+                                        egui::ComboBox::from_id_salt("user_presets_combo")
+                                            .selected_text(preset_label)
+                                            .width(120.0)
+                                            .truncate()
+                                            .show_ui(ui, |ui| {
+                                                if self.presets.is_empty() {
+                                                    ui.label(self.t("Нет пресетов", "No presets"));
+                                                } else {
+                                                    for (i, p) in self.presets.iter().enumerate() {
+                                                        if ui.selectable_label(self.selected_preset_idx == Some(i), &p.name).clicked() {
+                                                            apply_idx = Some(i);
+                                                        }
+                                                    }
+                                                }
+                                            });
+                                        if let Some(i) = apply_idx {
+                                            if let Some(p) = self.presets.get(i).cloned() {
+                                                self.selected_preset_idx = Some(i);
+                                                self.selected_modes = p.modes;
+                                                self.multi_mode = p.multi_mode;
+                                                self.volume_level = p.volume_level;
+                                                self.bass_level = p.bass_level;
+                                                self.sub_hz = p.sub_hz;
+                                                self.treble_db = p.treble_db;
+                                                if let Some(&fmt) = OutputFormat::ALL.get(p.format_idx) {
+                                                    self.format = fmt;
+                                                }
+                                                if let Some(&pan) = Pan8D::ALL.get(p.pan_idx) {
+                                                    self.pan_8d = pan;
+                                                }
+                                                self.speed_8d = p.speed_8d;
+                                                self.tempo_switches = p.tempo_switches;
+                                                self.save_settings();
+                                            }
+                                        }
+                                        if let Some(i) = self.selected_preset_idx {
+                                            if i < self.presets.len() && ui.small_button("X").clicked() {
+                                                self.presets.remove(i);
+                                                self.selected_preset_idx = None;
+                                                self.save_settings();
+                                            }
+                                        }
+                                    });
                                     ui.add_space(8.0);
 
                                     let search_hint = self.t("Поиск", "Search");
@@ -1938,12 +2475,15 @@ impl eframe::App for BassBoostApp {
 
                                     let query = self.mode_search.trim().to_lowercase();
                                     let words: Vec<&str> = query.split_whitespace().collect();
+                                    let mut ordered_indices: Vec<usize> = (0..MODES.len()).collect();
+                                    ordered_indices.sort_by_key(|&idx| (!self.favorites.contains(&idx), idx));
                                     egui::ScrollArea::vertical()
-                                        .max_height((col_h - 110.0).max(200.0))
+                                        .max_height((col_h - 140.0).max(200.0))
                                         .show(ui, |ui| {
                                             let mut any_shown = false;
                                             let row_w = (ui.available_width() - 10.0).max(100.0);
-                                            for (idx, mode) in MODES.iter().enumerate() {
+                                            for idx in ordered_indices {
+                                                let mode = &MODES[idx];
                                                 let label = mode.label(self.lang);
                                                 if !words.is_empty() {
                                                     let lower_ru = mode.label_ru.to_lowercase();
@@ -1957,6 +2497,7 @@ impl eframe::App for BassBoostApp {
                                                 }
                                                 any_shown = true;
                                                 let is_sel = self.selected_modes.contains(&idx);
+                                                let is_fav = self.favorites.contains(&idx);
                                                 let (row_rect, row_resp) = ui.allocate_exact_size(
                                                     egui::vec2(row_w, 32.0),
                                                     egui::Sense::click(),
@@ -1974,7 +2515,28 @@ impl eframe::App for BassBoostApp {
                                                     );
                                                 }
 
-                                                let text_clip = row_rect.shrink2(egui::vec2(14.0, 0.0));
+                                                let star_rect = egui::Rect::from_center_size(
+                                                    egui::pos2(row_rect.right() - 16.0, row_rect.center().y),
+                                                    egui::vec2(24.0, 24.0),
+                                                );
+                                                let star_resp = ui.interact(
+                                                    star_rect,
+                                                    ui.id().with(("fav_star", idx)),
+                                                    egui::Sense::click(),
+                                                );
+                                                let star_col = if is_fav {
+                                                    accent
+                                                } else if star_resp.hovered() {
+                                                    text_secondary
+                                                } else {
+                                                    text_muted
+                                                };
+                                                draw_star(ui.painter(), star_rect.center(), 6.5, is_fav, star_col);
+
+                                                let text_clip = egui::Rect::from_min_max(
+                                                    egui::pos2(row_rect.left() + 14.0, row_rect.top()),
+                                                    egui::pos2(row_rect.right() - 30.0, row_rect.bottom()),
+                                                );
                                                 let mut job = egui::text::LayoutJob::simple_singleline(
                                                     label.to_owned(),
                                                     egui::FontId::proportional(13.0),
@@ -1993,7 +2555,14 @@ impl eframe::App for BassBoostApp {
                                                     text_primary,
                                                 );
 
-                                                if row_resp.clicked() {
+                                                if star_resp.clicked() {
+                                                    if let Some(pos) = self.favorites.iter().position(|&x| x == idx) {
+                                                        self.favorites.remove(pos);
+                                                    } else {
+                                                        self.favorites.push(idx);
+                                                    }
+                                                    self.save_settings();
+                                                } else if row_resp.clicked() {
                                                     if self.multi_mode {
                                                         if let Some(pos) = self.selected_modes.iter().position(|&x| x == idx) {
                                                             if self.selected_modes.len() > 1 {
