@@ -35,30 +35,56 @@ enum Lang {
 enum Md3Theme {
     Lilac,
     Ocean,
+    Cyan,
     Mint,
-    Peach,
+    Emerald,
     Gold,
+    Orange,
+    Peach,
+    Crimson,
+    Mono,
 }
 
 impl Md3Theme {
-    const ALL: &[Self] = &[Self::Lilac, Self::Ocean, Self::Mint, Self::Peach, Self::Gold];
+    const ALL: &[Self] = &[
+        Self::Lilac,
+        Self::Ocean,
+        Self::Cyan,
+        Self::Mint,
+        Self::Emerald,
+        Self::Gold,
+        Self::Orange,
+        Self::Peach,
+        Self::Crimson,
+        Self::Mono,
+    ];
 
     fn as_str(self) -> &'static str {
         match self {
             Self::Lilac => "lilac",
             Self::Ocean => "ocean",
+            Self::Cyan => "cyan",
             Self::Mint => "mint",
-            Self::Peach => "peach",
+            Self::Emerald => "emerald",
             Self::Gold => "gold",
+            Self::Orange => "orange",
+            Self::Peach => "peach",
+            Self::Crimson => "crimson",
+            Self::Mono => "mono",
         }
     }
 
     fn from_str(s: &str) -> Self {
         match s.trim() {
             "ocean" => Self::Ocean,
+            "cyan" => Self::Cyan,
             "mint" => Self::Mint,
-            "peach" => Self::Peach,
+            "emerald" => Self::Emerald,
             "gold" => Self::Gold,
+            "orange" => Self::Orange,
+            "peach" => Self::Peach,
+            "crimson" => Self::Crimson,
+            "mono" => Self::Mono,
             _ => Self::Lilac,
         }
     }
@@ -86,6 +112,16 @@ impl Md3Theme {
                 egui::Color32::from_rgb(0, 74, 119),
                 egui::Color32::from_rgb(211, 227, 253),
             ),
+            Self::Cyan => (
+                egui::Color32::from_rgb(14, 20, 22),
+                egui::Color32::from_rgb(25, 34, 37),
+                egui::Color32::from_rgb(35, 45, 49),
+                egui::Color32::from_rgb(21, 29, 32),
+                egui::Color32::from_rgb(118, 232, 255),
+                egui::Color32::from_rgb(0, 54, 66),
+                egui::Color32::from_rgb(24, 79, 92),
+                egui::Color32::from_rgb(186, 245, 255),
+            ),
             Self::Mint => (
                 egui::Color32::from_rgb(16, 20, 18),
                 egui::Color32::from_rgb(28, 33, 30),
@@ -95,6 +131,36 @@ impl Md3Theme {
                 egui::Color32::from_rgb(0, 56, 38),
                 egui::Color32::from_rgb(33, 81, 63),
                 egui::Color32::from_rgb(194, 247, 222),
+            ),
+            Self::Emerald => (
+                egui::Color32::from_rgb(15, 21, 15),
+                egui::Color32::from_rgb(26, 35, 26),
+                egui::Color32::from_rgb(36, 46, 36),
+                egui::Color32::from_rgb(22, 30, 22),
+                egui::Color32::from_rgb(138, 229, 134),
+                egui::Color32::from_rgb(10, 57, 12),
+                egui::Color32::from_rgb(38, 82, 39),
+                egui::Color32::from_rgb(190, 247, 186),
+            ),
+            Self::Gold => (
+                egui::Color32::from_rgb(21, 19, 14),
+                egui::Color32::from_rgb(34, 31, 24),
+                egui::Color32::from_rgb(45, 41, 32),
+                egui::Color32::from_rgb(29, 26, 20),
+                egui::Color32::from_rgb(242, 201, 76),
+                egui::Color32::from_rgb(63, 46, 0),
+                egui::Color32::from_rgb(82, 68, 32),
+                egui::Color32::from_rgb(255, 234, 179),
+            ),
+            Self::Orange => (
+                egui::Color32::from_rgb(23, 18, 14),
+                egui::Color32::from_rgb(37, 29, 23),
+                egui::Color32::from_rgb(49, 39, 31),
+                egui::Color32::from_rgb(32, 25, 20),
+                egui::Color32::from_rgb(255, 183, 124),
+                egui::Color32::from_rgb(77, 38, 0),
+                egui::Color32::from_rgb(99, 61, 29),
+                egui::Color32::from_rgb(255, 220, 192),
             ),
             Self::Peach => (
                 egui::Color32::from_rgb(24, 18, 17),
@@ -106,15 +172,25 @@ impl Md3Theme {
                 egui::Color32::from_rgb(92, 63, 59),
                 egui::Color32::from_rgb(255, 218, 214),
             ),
-            Self::Gold => (
-                egui::Color32::from_rgb(21, 19, 14),
-                egui::Color32::from_rgb(34, 31, 24),
-                egui::Color32::from_rgb(45, 41, 32),
-                egui::Color32::from_rgb(29, 26, 20),
-                egui::Color32::from_rgb(242, 201, 76),
-                egui::Color32::from_rgb(63, 46, 0),
-                egui::Color32::from_rgb(82, 68, 32),
-                egui::Color32::from_rgb(255, 234, 179),
+            Self::Crimson => (
+                egui::Color32::from_rgb(24, 16, 20),
+                egui::Color32::from_rgb(38, 26, 32),
+                egui::Color32::from_rgb(50, 35, 42),
+                egui::Color32::from_rgb(33, 22, 27),
+                egui::Color32::from_rgb(255, 140, 178),
+                egui::Color32::from_rgb(94, 12, 46),
+                egui::Color32::from_rgb(98, 46, 67),
+                egui::Color32::from_rgb(255, 216, 228),
+            ),
+            Self::Mono => (
+                egui::Color32::from_rgb(18, 18, 20),
+                egui::Color32::from_rgb(30, 30, 34),
+                egui::Color32::from_rgb(42, 42, 47),
+                egui::Color32::from_rgb(25, 25, 28),
+                egui::Color32::from_rgb(224, 224, 230),
+                egui::Color32::from_rgb(28, 28, 32),
+                egui::Color32::from_rgb(66, 66, 74),
+                egui::Color32::from_rgb(240, 240, 245),
             ),
         }
     }
@@ -960,6 +1036,7 @@ struct BassBoostApp {
     cookie_angle: f32,
     theme_menu_open: bool,
     theme_menu_anim: f32,
+    preview_theme: Option<Md3Theme>,
 }
 
 impl BassBoostApp {
@@ -1016,6 +1093,7 @@ impl BassBoostApp {
             cookie_angle: 0.0,
             theme_menu_open: false,
             theme_menu_anim: 0.0,
+            preview_theme: None,
         };
         app.load_settings();
         app
@@ -1592,8 +1670,9 @@ impl eframe::App for BassBoostApp {
 
         let mut visuals = egui::Visuals::dark();
         // Material Design 3 (Dynamic Tonal Palette)
+        let active_theme = self.preview_theme.unwrap_or(self.theme);
         let (bg, surface, well, bar_bg, accent, on_primary, secondary_container, on_secondary_container) =
-            self.theme.colors();
+            active_theme.colors();
         let text_primary = egui::Color32::from_rgb(230, 224, 233);
         let text_secondary = egui::Color32::from_rgb(202, 196, 208);
         let text_muted = egui::Color32::from_rgb(147, 143, 153);
@@ -1959,66 +2038,90 @@ impl eframe::App for BassBoostApp {
 
                         if self.theme_menu_anim > 0.02 {
                             let anim = self.theme_menu_anim;
-                            let count = Md3Theme::ALL.len();
-                            let drop_w = 36.0_f32;
-                            let full_h = count as f32 * 26.0 + 10.0;
-                            let cur_h = (full_h * anim).max(8.0);
+                            let cols = 2_usize;
+                            let rows = Md3Theme::ALL.len().div_ceil(cols);
+                            let drop_w = 66.0_f32;
+                            let full_h = rows as f32 * 26.0 + (rows.saturating_sub(1)) as f32 * 4.0 + 16.0;
+                            let cur_h = (full_h * anim).max(10.0);
                             let drop_pos = egui::pos2(
-                                theme_btn_rect.center().x - drop_w * 0.5,
+                                (theme_btn_rect.center().x - drop_w * 0.5).max(8.0),
                                 theme_btn_rect.bottom() + 6.0,
                             );
+                            let mut hovered_theme: Option<Md3Theme> = None;
                             let area_resp = egui::Area::new(egui::Id::new("theme_color_dropdown"))
                                 .order(egui::Order::Foreground)
                                 .fixed_pos(drop_pos)
                                 .show(ctx, |ui| {
-                                    let clip_rect =
-                                        egui::Rect::from_min_size(drop_pos, egui::vec2(drop_w, cur_h));
-                                    ui.set_clip_rect(clip_rect);
+                                    if anim < 0.98 {
+                                        let clip_rect =
+                                            egui::Rect::from_min_size(drop_pos, egui::vec2(drop_w, cur_h));
+                                        ui.set_clip_rect(clip_rect);
+                                    }
                                     egui::Frame::new()
                                         .fill(surface)
                                         .stroke(egui::Stroke::new(1.0_f32, well))
                                         .corner_radius(egui::CornerRadius::same(16))
-                                        .inner_margin(egui::Margin::symmetric(0, 5))
+                                        .inner_margin(egui::Margin::same(6))
                                         .show(ui, |ui| {
-                                            ui.set_width(drop_w);
-                                            ui.vertical_centered(|ui| {
-                                                for (i, &t_opt) in Md3Theme::ALL.iter().enumerate() {
-                                                    let item_t = ((anim * count as f32 - i as f32 * 0.45).clamp(0.0, 1.0)) as f32;
-                                                    let (_, _, _, _, swatch_col, _, _, _) = t_opt.colors();
-                                                    let (dot_rect, dot_resp) = ui.allocate_exact_size(
-                                                        egui::vec2(26.0, 26.0),
-                                                        egui::Sense::click(),
-                                                    );
-                                                    let r = (if dot_resp.hovered() { 8.5 } else { 7.5 }) * item_t;
-                                                    if r > 0.5 {
-                                                        ui.painter().circle_filled(
-                                                            dot_rect.center(),
-                                                            r,
-                                                            swatch_col,
+                                            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                                            for (row_i, chunk) in Md3Theme::ALL.chunks(cols).enumerate() {
+                                                ui.horizontal(|ui| {
+                                                    for (col_i, &t_opt) in chunk.iter().enumerate() {
+                                                        let i = row_i * cols + col_i;
+                                                        let item_t = (anim * rows as f32 - row_i as f32 * 0.5).clamp(0.0, 1.0);
+                                                        let (_, _, _, _, swatch_col, _, _, _) = t_opt.colors();
+                                                        let (dot_rect, dot_resp) = ui.allocate_exact_size(
+                                                            egui::vec2(25.0, 26.0),
+                                                            egui::Sense::click(),
                                                         );
-                                                        if self.theme == t_opt {
-                                                            ui.painter().circle_stroke(
+                                                        if dot_resp.hovered() {
+                                                            hovered_theme = Some(t_opt);
+                                                        }
+                                                        let is_cur = self.theme == t_opt;
+                                                        let r = (if dot_resp.hovered() { 9.0 } else { 7.5 }) * item_t;
+                                                        if r > 0.5 {
+                                                            ui.painter().circle_filled(
                                                                 dot_rect.center(),
-                                                                r + 2.2,
-                                                                egui::Stroke::new(1.5_f32, text_primary),
+                                                                r,
+                                                                swatch_col,
                                                             );
+                                                            if is_cur || dot_resp.hovered() {
+                                                                ui.painter().circle_stroke(
+                                                                    dot_rect.center(),
+                                                                    r + 2.2,
+                                                                    egui::Stroke::new(
+                                                                        1.5_f32,
+                                                                        if dot_resp.hovered() { swatch_col } else { text_primary },
+                                                                    ),
+                                                                );
+                                                            }
+                                                        }
+                                                        let _ = i;
+                                                        if dot_resp.clicked() {
+                                                            self.theme = t_opt;
+                                                            self.preview_theme = None;
+                                                            self.theme_menu_open = false;
+                                                            self.save_settings();
                                                         }
                                                     }
-                                                    if dot_resp.clicked() {
-                                                        self.theme = t_opt;
-                                                        self.theme_menu_open = false;
-                                                        self.save_settings();
-                                                    }
-                                                }
-                                            });
+                                                });
+                                            }
                                         });
                                 });
+                            if self.theme_menu_open {
+                                self.preview_theme = hovered_theme;
+                            } else {
+                                self.preview_theme = None;
+                            }
                             if ctx.input(|i| i.pointer.any_click())
                                 && !theme_btn_resp.hovered()
                                 && !area_resp.response.hovered()
                             {
                                 self.theme_menu_open = false;
+                                self.preview_theme = None;
                             }
+                        } else {
+                            self.preview_theme = None;
                         }
                         ui.add_space(8.0);
                         let ff_text = if self.ffmpeg.is_some() {
