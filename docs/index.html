@@ -3,25 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="BassBoost Studio: native Windows audio engine written in Rust with 24 presets and 7 export formats powered by FFmpeg.">
-  <title>BassBoost Studio: Audio Engine for Windows</title>
-  <link rel="stylesheet" href="styles.css?v=4">
+  <meta name="description" content="BassBoost Studio v0.7.0: native Windows audio engine written in Rust with 44 presets, batch processing, custom presets, Material 3 Expressive themes, and 7 export formats.">
+  <title>BassBoost Studio — Material Design 3 Audio Engine</title>
+  <link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
   <header class="topbar">
     <div class="container topbar-inner">
       <a class="brand" href="#top">
         <span class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="4" y="4" width="16" height="16" rx="2"></rect>
-            <circle cx="12" cy="12" r="4"></circle>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2L14.5 5.2L18.4 4.4L18.6 8.4L22 10.6L19.8 14L21.4 17.7L17.6 18.9L16.8 22.8L13 21.4L10 24L7.8 20.6L3.9 21.2L4.2 17.2L1 14.8L3.4 11.6L2 7.8L5.9 6.8L7 3L10.7 4.6L12 2Z" opacity="0.28"/>
+            <polygon points="10,8 17,12 10,16" />
           </svg>
         </span>
         <span>BassBoost Studio</span>
       </a>
       <div class="nav-right">
-        <button class="key key--sm" id="lang-btn" type="button">EN</button>
-        <a class="key key--sm key--primary" href="https://github.com/tulyt/bassboost-studio/releases/latest" data-i18n="navDownload">Скачать .exe</a>
+        <button class="theme-trigger" id="theme-btn" type="button" aria-label="Theme color">
+          <span class="theme-dot-cur"></span>
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <polyline points="2,4 6,8 10,4"></polyline>
+          </svg>
+        </button>
+        <div class="theme-dropdown" id="theme-dropdown"></div>
+        <button class="pill-btn pill-btn--sm pill-btn--tonal" id="lang-btn" type="button">EN</button>
+        <a class="pill-btn pill-btn--sm pill-btn--primary" href="https://github.com/tulyt/bassboost-studio/releases/latest" data-i18n="navDownload">Скачать .exe</a>
       </div>
     </div>
   </header>
@@ -31,31 +38,77 @@
       <canvas class="ascii-canvas" id="ascii-field" aria-hidden="true"></canvas>
       <div class="container hero-inner">
         <div>
+          <span class="version-chip" data-i18n="versionBadge">v0.7.0 • Material Design 3 Expressive</span>
           <h1 class="hero-title" data-i18n="heroTitle">Звук заходит, бас качает.</h1>
-          <p class="hero-sub" data-i18n="heroSub">Нативное приложение на Rust для Windows с 44 режимами, стеком эффектов, Material 3 темами и экспортом в 7 форматов.</p>
+          <p class="hero-sub" data-i18n="heroSub">Нативное приложение на Rust для Windows с 44 режимами, стеком эффектов, пакетной обработкой, 10 темами Material 3 и экспортом в 7 форматов.</p>
           <div class="hero-actions">
-            <a class="key key--primary" href="https://github.com/tulyt/bassboost-studio/releases/latest" data-i18n="ctaDownload">Скачать v0.6.0</a>
-            <a class="key" href="#presets" data-i18n="ctaPresets">Смотреть режимы</a>
+            <a class="pill-btn pill-btn--primary" href="https://github.com/tulyt/bassboost-studio/releases/latest" data-i18n="ctaDownload">Скачать v0.7.0</a>
+            <a class="pill-btn pill-btn--tonal" href="#presets" data-i18n="ctaPresets">Смотреть режимы</a>
           </div>
           <div class="cmd-chip">
             <code class="cmd-code" id="install-cmd">winget install Gyan.FFmpeg</code>
-            <button class="key key--sm" id="copy-btn" type="button" data-i18n="copyBtn">Копировать</button>
+            <button class="pill-btn pill-btn--sm pill-btn--tonal" id="copy-btn" type="button" data-i18n="copyBtn">Копировать</button>
           </div>
-          <p class="hero-note" data-i18n="heroNote">Windows 10 и 11, бинарник 5.1 MB, исходники открыты под MIT.</p>
+          <p class="hero-note" data-i18n="heroNote">Windows 10 и 11, портативный .exe на Rust, исходники открыты под MIT.</p>
         </div>
 
-        <div class="cut hero-legend">
+        <div class="md3-card hero-legend">
           <div class="legend-row">
-            <span class="legend-key">input</span>
-            <span class="legend-val" data-i18n="leg1">18 форматов аудио и видео</span>
+            <span class="legend-key">batch</span>
+            <span class="legend-val" data-i18n="leg1">Обработка всей папки с прогресс-баром</span>
           </div>
           <div class="legend-row">
-            <span class="legend-key">split-band</span>
-            <span class="legend-val" data-i18n="leg2">Вокал не проседает от баса</span>
+            <span class="legend-key">eq + limiter</span>
+            <span class="legend-val" data-i18n="leg2">Sub-Hz 35..80, Treble, LUFS / dBTP</span>
           </div>
           <div class="legend-row">
-            <span class="legend-key">output</span>
-            <span class="legend-val" data-i18n="leg3">mp3, flac, wav 32-bit float, ogg, opus</span>
+            <span class="legend-key">presets</span>
+            <span class="legend-val" data-i18n="leg3">Свои пресеты + ★ Избранные режимы</span>
+          </div>
+          <div class="legend-row">
+            <span class="legend-key">trim &amp; tags</span>
+            <span class="legend-val" data-i18n="leg4">Обрезка От/До, Fade In/Out и обложка</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 class="section-title" data-i18n="featTitle">Новое в v0.7.0</h2>
+          <p class="section-desc" data-i18n="featDesc">Всё, что нужно для быстрого басбуста, ремиксов и пакетной обработки прямо на рабочем столе.</p>
+        </div>
+        <div class="features-grid">
+          <div class="md3-card">
+            <span class="feature-badge">10 themes</span>
+            <h3 class="feature-title" data-i18n="f1Title">MD3 темы с переливом</h3>
+            <p class="feature-text" data-i18n="f1Text">10 цветовых палитр в компактном выпадающем меню с живым предпросмотром при наведении.</p>
+          </div>
+          <div class="md3-card">
+            <span class="feature-badge">batch</span>
+            <h3 class="feature-title" data-i18n="f2Title">Вся папка в 1 клик</h3>
+            <p class="feature-text" data-i18n="f2Text">Пакетная обработка папки в подпапку bassboosted/ с прогресс-баром и отменой.</p>
+          </div>
+          <div class="md3-card">
+            <span class="feature-badge">presets + ★</span>
+            <h3 class="feature-title" data-i18n="f3Title">Пресеты и избранное</h3>
+            <p class="feature-text" data-i18n="f3Text">Сохраняй свои связки настроек и закрепляй любимые режимы звёздочкой ★ сверху.</p>
+          </div>
+          <div class="md3-card">
+            <span class="feature-badge">35..80 Hz</span>
+            <h3 class="feature-title" data-i18n="f4Title">Саб-частота и Treble</h3>
+            <p class="feature-text" data-i18n="f4Text">Выбор акцента саб-баса (35/50/65/80 Hz), ползунок высоких и лимитер без клиппинга.</p>
+          </div>
+          <div class="md3-card">
+            <span class="feature-badge">trim + fade</span>
+            <h3 class="feature-title" data-i18n="f5Title">Обрезка и Fade In/Out</h3>
+            <p class="feature-text" data-i18n="f5Text">Указывай интервал От/До, настраивай плавное появление/затухание и переноси обложку.</p>
+          </div>
+          <div class="md3-card">
+            <span class="feature-badge">LUFS / dBTP</span>
+            <h3 class="feature-title" data-i18n="f6Title">Замер громкости</h3>
+            <p class="feature-text" data-i18n="f6Text">Автоматический анализ EBU R128 громкости и пиков готового трека после рендера.</p>
           </div>
         </div>
       </div>
@@ -69,10 +122,10 @@
         </div>
 
         <div class="tray" role="group" aria-label="Filter presets">
-          <button class="key key--sm tray-key" type="button" aria-pressed="true" data-mode="0">1. Hard No-Limit</button>
-          <button class="key key--sm tray-key" type="button" aria-pressed="false" data-mode="1">2. Phonk / Drift</button>
-          <button class="key key--sm tray-key" type="button" aria-pressed="false" data-mode="2">3. Max Brickwall</button>
-          <button class="key key--sm tray-key" type="button" aria-pressed="false" data-mode="3">4. Slowed + Reverb</button>
+          <button class="pill-btn pill-btn--sm pill-btn--tonal tray-key" type="button" aria-pressed="true" data-mode="0">1. Hard No-Limit</button>
+          <button class="pill-btn pill-btn--sm pill-btn--tonal tray-key" type="button" aria-pressed="false" data-mode="1">2. Phonk / Drift</button>
+          <button class="pill-btn pill-btn--sm pill-btn--tonal tray-key" type="button" aria-pressed="false" data-mode="2">3. Max Brickwall</button>
+          <button class="pill-btn pill-btn--sm pill-btn--tonal tray-key" type="button" aria-pressed="false" data-mode="3">4. Slowed + Reverb</button>
         </div>
 
         <div class="graphite">
@@ -97,36 +150,38 @@
 
         <input class="search-input" id="preset-search" type="search" placeholder="Поиск режима (например: phonk, slowed, саб, 8d)..." aria-label="Search presets">
 
-        <table class="ledger">
-          <thead>
-            <tr>
-              <th data-i18n="colName">Режим</th>
-              <th data-i18n="colDesc">Описание</th>
-              <th data-i18n="colSuffix">Суффикс файла</th>
-            </tr>
-          </thead>
-          <tbody id="ledger-body"></tbody>
-        </table>
+        <div class="ledger-wrap">
+          <table class="ledger">
+            <thead>
+              <tr>
+                <th data-i18n="colName">Режим</th>
+                <th data-i18n="colDesc">Описание</th>
+                <th data-i18n="colSuffix">Суффикс файла</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-body"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
     <section class="section">
       <div class="container">
         <div class="specs-grid">
-          <div class="cut spec-card">
+          <div class="md3-card">
             <div class="spec-num">18</div>
             <div class="spec-label" data-i18n="spec1Title">Входных форматов</div>
             <p class="spec-text" data-i18n="spec1Text">Принимает mp3, flac, wav, ogg, m4a, aac, opus, aiff и видео mp4, mkv, webm.</p>
           </div>
-          <div class="cut spec-card">
+          <div class="md3-card">
             <div class="spec-num">7</div>
             <div class="spec-label" data-i18n="spec2Title">Форматов экспорта</div>
             <p class="spec-text" data-i18n="spec2Text">Сохраняет в mp3, flac, wav 16-bit, wav 32-bit float, ogg, m4a и opus.</p>
           </div>
-          <div class="cut spec-card">
-            <div class="spec-num">5.1</div>
-            <div class="spec-label" data-i18n="spec3Title">Мегабайта на Rust</div>
-            <p class="spec-text" data-i18n="spec3Text">Один портативный файл с Drag and Drop, без установки и мусора в системе.</p>
+          <div class="md3-card">
+            <div class="spec-num">10</div>
+            <div class="spec-label" data-i18n="spec3Title">Тем Material 3</div>
+            <p class="spec-text" data-i18n="spec3Text">Плавный перелив цветов, запуск во весь экран, Drag and Drop и портативный .exe.</p>
           </div>
         </div>
       </div>
@@ -134,7 +189,7 @@
   </main>
 
   <footer class="container footer">
-    <span>BassBoost Studio, MIT License</span>
+    <span>BassBoost Studio v0.7.0 • MIT License</span>
     <div class="footer-links">
       <a href="https://github.com/tulyt/bassboost-studio">GitHub</a>
       <a href="https://github.com/tulyt/bassboost-studio/releases/latest">Releases</a>
@@ -142,6 +197,62 @@
   </footer>
 
   <script>
+    const THEMES = [
+      { id: "lilac",   bg: "#141218", surface: "#211f26", well: "#2b2930", bar: "#1d1b20", accent: "#d0bcff", onPrimary: "#381e72", sec: "#4a4458", onSec: "#e8def8" },
+      { id: "ocean",   bg: "#111318", surface: "#1d2026", well: "#282a31", bar: "#191c22", accent: "#a8c7fa", onPrimary: "#062e6f", sec: "#004a77", onSec: "#d3e3fd" },
+      { id: "cyan",    bg: "#0e1416", surface: "#192225", well: "#232d31", bar: "#151d20", accent: "#76e8ff", onPrimary: "#003642", sec: "#184f5c", onSec: "#baf5ff" },
+      { id: "mint",    bg: "#101412", surface: "#1c211e", well: "#262b28", bar: "#181d1a", accent: "#a6f2d1", onPrimary: "#003826", sec: "#21513f", onSec: "#c2f7de" },
+      { id: "emerald", bg: "#0f150f", surface: "#1a231a", well: "#242e24", bar: "#161e16", accent: "#8ae586", onPrimary: "#0a390c", sec: "#265227", onSec: "#bef7ba" },
+      { id: "gold",    bg: "#15130e", surface: "#221f18", well: "#2d2920", bar: "#1d1a14", accent: "#f2c94c", onPrimary: "#3f2e00", sec: "#524420", onSec: "#ffeab3" },
+      { id: "orange",  bg: "#17120e", surface: "#251d17", well: "#31271f", bar: "#201914", accent: "#ffb77c", onPrimary: "#4d2600", sec: "#633d1d", onSec: "#ffdcc0" },
+      { id: "peach",   bg: "#181211", surface: "#251d1c", well: "#302725", bar: "#201918", accent: "#ffb4ab", onPrimary: "#690005", sec: "#5c3f3b", onSec: "#ffdad6" },
+      { id: "crimson", bg: "#181014", surface: "#261a20", well: "#32232a", bar: "#21161b", accent: "#ff8cb2", onPrimary: "#5e0c2e", sec: "#622e43", onSec: "#ffd8e4" },
+      { id: "mono",    bg: "#121214", surface: "#1e1e22", well: "#2a2a2f", bar: "#19191c", accent: "#e0e0e6", onPrimary: "#1c1c20", sec: "#42424a", onSec: "#f0f0f5" }
+    ];
+
+    let currentTheme = THEMES[0];
+    function applyTheme(t) {
+      const r = document.documentElement.style;
+      r.setProperty("--bg", t.bg);
+      r.setProperty("--surface", t.surface);
+      r.setProperty("--well", t.well);
+      r.setProperty("--bar-bg", t.bar);
+      r.setProperty("--accent", t.accent);
+      r.setProperty("--on-primary", t.onPrimary);
+      r.setProperty("--secondary-container", t.sec);
+      r.setProperty("--on-secondary-container", t.onSec);
+    }
+
+    const themeBtn = document.getElementById("theme-btn");
+    const themeDrop = document.getElementById("theme-dropdown");
+    THEMES.forEach((t) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "swatch-btn" + (t.id === currentTheme.id ? " active" : "");
+      b.style.background = t.accent;
+      b.title = t.id;
+      b.addEventListener("mouseenter", () => applyTheme(t));
+      b.addEventListener("click", () => {
+        currentTheme = t;
+        document.querySelectorAll(".swatch-btn").forEach(x => x.classList.remove("active"));
+        b.classList.add("active");
+        applyTheme(t);
+        themeDrop.classList.remove("open");
+      });
+      themeDrop.appendChild(b);
+    });
+    themeDrop.addEventListener("mouseleave", () => applyTheme(currentTheme));
+    themeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      themeDrop.classList.toggle("open");
+    });
+    document.addEventListener("click", (e) => {
+      if (!themeDrop.contains(e.target) && !themeBtn.contains(e.target)) {
+        themeDrop.classList.remove("open");
+        applyTheme(currentTheme);
+      }
+    });
+
     const GRAPHS = [
       {
         left: "track.mp3 (stereo)",
@@ -219,16 +330,32 @@
     const I18N = {
       ru: {
         navDownload: "Скачать .exe",
+        versionBadge: "v0.7.0 • Material Design 3 Expressive",
         heroTitle: "Звук заходит, бас качает.",
-        heroSub: "Нативное приложение на Rust для Windows с 44 режимами, стеком эффектов, Material 3 темами и экспортом в 7 форматов.",
-        ctaDownload: "Скачать v0.6.0",
+        heroSub: "Нативное приложение на Rust для Windows с 44 режимами, стеком эффектов, пакетной обработкой, 10 темами Material 3 и экспортом в 7 форматов.",
+        ctaDownload: "Скачать v0.7.0",
         ctaPresets: "Смотреть режимы",
         copyBtn: "Копировать",
         copied: "Скопировано",
-        heroNote: "Windows 10 и 11, бинарник 5.1 MB, исходники открыты под MIT.",
-        leg1: "18 форматов аудио и видео",
-        leg2: "Вокал не проседает от баса",
-        leg3: "mp3, flac, wav 32-bit float, ogg, opus",
+        heroNote: "Windows 10 и 11, портативный .exe на Rust, исходники открыты под MIT.",
+        leg1: "Обработка всей папки с прогресс-баром",
+        leg2: "Sub-Hz 35..80, Treble, LUFS / dBTP",
+        leg3: "Свои пресеты + ★ Избранные режимы",
+        leg4: "Обрезка От/До, Fade In/Out и обложка",
+        featTitle: "Новое в v0.7.0",
+        featDesc: "Всё, что нужно для быстрого басбуста, ремиксов и пакетной обработки прямо на рабочем столе.",
+        f1Title: "MD3 темы с переливом",
+        f1Text: "10 цветовых палитр в компактном выпадающем меню с живым предпросмотром при наведении.",
+        f2Title: "Вся папка в 1 клик",
+        f2Text: "Пакетная обработка папки в подпапку bassboosted/ с прогресс-баром и отменой.",
+        f3Title: "Пресеты и избранное",
+        f3Text: "Сохраняй свои связки настроек и закрепляй любимые режимы звёздочкой ★ сверху.",
+        f4Title: "Саб-частота и Treble",
+        f4Text: "Выбор акцента саб-баса (35/50/65/80 Hz), ползунок высоких и лимитер без клиппинга.",
+        f5Title: "Обрезка и Fade In/Out",
+        f5Text: "Указывай интервал От/До, настраивай плавное появление/затухание и переноси обложку.",
+        f6Title: "Замер громкости",
+        f6Text: "Автоматический анализ EBU R128 громкости и пиков готового трека после рендера.",
         mapTitle: "Четыре этапа, один поток",
         mapDesc: "Переключай режим и смотри точную цепочку фильтров FFmpeg, которую запускает программа.",
         ledgerTitle: "Таблица всех 44 режимов",
@@ -241,21 +368,37 @@
         spec1Text: "Принимает mp3, flac, wav, ogg, m4a, aac, opus, aiff и видео mp4, mkv, webm.",
         spec2Title: "Форматов экспорта",
         spec2Text: "Сохраняет в mp3, flac, wav 16-bit, wav 32-bit float, ogg, m4a и opus.",
-        spec3Title: "Мегабайта на Rust",
-        spec3Text: "Один портативный файл с Drag and Drop, без установки и мусора в системе."
+        spec3Title: "Тем Material 3",
+        spec3Text: "Плавный перелив цветов, запуск во весь экран, Drag and Drop и портативный .exe."
       },
       en: {
         navDownload: "Download .exe",
+        versionBadge: "v0.7.0 • Material Design 3 Expressive",
         heroTitle: "Audio in, heavy bass out.",
-        heroSub: "Native Rust app for Windows with 44 audio presets, effect stack, Material 3 themes, and 7 export formats.",
-        ctaDownload: "Download v0.6.0",
+        heroSub: "Native Rust app for Windows with 44 audio presets, effect stack, batch folder processing, 10 Material 3 themes, and 7 export formats.",
+        ctaDownload: "Download v0.7.0",
         ctaPresets: "Browse presets",
         copyBtn: "Copy",
         copied: "Copied",
-        heroNote: "Windows 10 and 11, 5.1 MB binary, open source under MIT.",
-        leg1: "18 audio and video formats",
-        leg2: "Vocals stay clean under sub",
-        leg3: "mp3, flac, wav 32-bit float, ogg, opus",
+        heroNote: "Windows 10 and 11, portable Rust .exe, open source under MIT.",
+        leg1: "Batch folder processing with progress bar",
+        leg2: "Sub-Hz 35..80, Treble, LUFS / dBTP",
+        leg3: "User presets + ★ Favorite modes",
+        leg4: "Trim From/To, Fade In/Out & album art",
+        featTitle: "What's New in v0.7.0",
+        featDesc: "Everything you need for fast bass boosting, edits, and batch processing right on your desktop.",
+        f1Title: "Smooth MD3 Themes",
+        f1Text: "10 tonal palettes in a compact dropdown with live hover preview and smooth crossfade.",
+        f2Title: "Batch Folder in 1 Click",
+        f2Text: "Process an entire folder into bassboosted/ with a live progress bar and Cancel button.",
+        f3Title: "Presets & Favorites",
+        f3Text: "Save your custom combinations and pin favorite modes with ★ at the top of the list.",
+        f4Title: "Sub-Hz & Treble",
+        f4Text: "Pick sub-bass focus (35/50/65/80 Hz), tune Treble, and enable True-Peak anti-clip.",
+        f5Title: "Trim & Fade In/Out",
+        f5Text: "Cut any From/To range, add smooth fade-in/out, and keep ID3 tags & cover art.",
+        f6Title: "Loudness Meter",
+        f6Text: "Measures integrated EBU R128 loudness (LUFS) and true peak (dBTP) after rendering.",
         mapTitle: "Four modes, one pipeline",
         mapDesc: "Switch presets to inspect the exact FFmpeg filtergraph executed in the background.",
         ledgerTitle: "All 44 presets ledger",
@@ -268,8 +411,8 @@
         spec1Text: "Reads mp3, flac, wav, ogg, m4a, aac, opus, aiff plus mp4, mkv, webm video.",
         spec2Title: "Export formats",
         spec2Text: "Saves as mp3, flac, wav 16-bit, wav 32-bit float, ogg, m4a and opus.",
-        spec3Title: "Megabytes in Rust",
-        spec3Text: "Single portable executable with Drag and Drop and zero bloat."
+        spec3Title: "Material 3 Themes",
+        spec3Text: "Smooth color crossfade, maximized startup, Drag & Drop, and portable .exe."
       }
     };
 
@@ -330,14 +473,13 @@
     setGraph(0);
     renderTable();
 
-    // Cobalt 8x16 interactive ASCII acoustic wave field (HiDPI crisp + pointer lens + click shockwave)
+    // Dynamic MD3-tinted acoustic wave field
     (function drawField() {
       const canvas = document.getElementById("ascii-field");
       const heroBand = canvas.parentElement;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       const glyphs = [" ", ".", ":", "-", "=", "+", "*", "#", "%", "@"];
-      const colors = ["#1f2c47", "#2c4575", "#3b66b0", "#558ef0", "#8ec0ff"];
       let t = 0;
       let mx = -9999, my = -9999;
       let pulse = null;
@@ -375,12 +517,14 @@
         ctx.font = '12px "JetBrains Mono", ui-monospace, monospace';
         ctx.textBaseline = "top";
 
+        const accentHex = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#d0bcff";
+
         if (pulse) {
           pulse.r += 18;
           if (pulse.r > Math.max(w, h)) pulse = null;
         }
 
-        const cw = 8, ch = 16;
+        const cw = 9, ch = 16;
         const cols = Math.ceil(w / cw);
         const rows = Math.ceil(h / ch);
         for (let r = 0; r < rows; r++) {
@@ -396,33 +540,29 @@
             let lens = 0;
             if (mx > -1000) {
               const dist = Math.hypot(x - mx, y - my);
-              if (dist < 170) {
-                lens = (1 - dist / 170) * 0.65;
-              }
+              if (dist < 170) lens = (1 - dist / 170) * 0.65;
             }
             let shock = 0;
             if (pulse) {
               const pdist = Math.abs(Math.hypot(x - pulse.x, y - pulse.y) - pulse.r);
-              if (pdist < 48) {
-                shock = (1 - pdist / 48) * 0.75;
-              }
+              if (pdist < 48) shock = (1 - pdist / 48) * 0.75;
             }
 
             const density = Math.max(0, Math.min(1, (0.42 + wave * 0.42) * band * textMask + lens + shock));
-            if (density < 0.20) continue;
+            if (density < 0.22) continue;
             const gi = Math.min(glyphs.length - 1, Math.floor(density * glyphs.length));
-            const maxCol = (lens > 0.15 || shock > 0.15 || nx >= 0.45) ? colors.length : 3;
-            const ci = Math.min(colors.length - 1, Math.floor(density * maxCol));
-            ctx.fillStyle = colors[ci];
+            ctx.globalAlpha = 0.12 + density * 0.45;
+            ctx.fillStyle = accentHex;
             ctx.fillText(glyphs[gi], x, y);
           }
         }
+        ctx.globalAlpha = 1.0;
       }
 
       render();
       window.addEventListener("resize", render);
       if (!reduced) {
-        setInterval(() => { t += 0.06; render(); }, 40);
+        setInterval(() => { t += 0.06; render(); }, 45);
       }
     })();
   </script>
