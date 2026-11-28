@@ -958,6 +958,8 @@ struct BassBoostApp {
     cookie_scale: f32,
     cookie_speed: f32,
     cookie_angle: f32,
+    theme_menu_open: bool,
+    theme_menu_anim: f32,
 }
 
 impl BassBoostApp {
@@ -1012,6 +1014,8 @@ impl BassBoostApp {
             cookie_scale: 1.0,
             cookie_speed: 0.35,
             cookie_angle: 0.0,
+            theme_menu_open: false,
+            theme_menu_anim: 0.0,
         };
         app.load_settings();
         app
@@ -1906,21 +1910,114 @@ impl eframe::App for BassBoostApp {
                             self.save_settings();
                         }
                         ui.add_space(12.0);
-                        // Material 3 color palette swatches
-                        for &t_opt in Md3Theme::ALL.iter().rev() {
-                            let (_, _, _, _, swatch_col, _, _, _) = t_opt.colors();
-                            let (dot_rect, dot_resp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
-                            ui.painter().circle_filled(dot_rect.center(), 7.0, swatch_col);
-                            if self.theme == t_opt {
-                                ui.painter().circle_stroke(
-                                    dot_rect.center(),
-                                    9.0,
-                                    egui::Stroke::new(1.5_f32, text_primary),
-                                );
-                            }
-                            if dot_resp.clicked() {
-                                self.theme = t_opt;
-                                self.save_settings();
+                        // Single compact Material 3 color-dot dropdown button
+                        let (theme_btn_rect, theme_btn_resp) =
+                            ui.allocate_exact_size(egui::vec2(34.0, 22.0), egui::Sense::click());
+                        let pill_bg = if self.theme_menu_open || theme_btn_resp.hovered() {
+                            secondary_container
+                        } else {
+                            well
+                        };
+                        ui.painter().rect_filled(
+                            theme_btn_rect,
+                            egui::CornerRadius::same(11),
+                            pill_bg,
+                        );
+                        ui.painter().circle_filled(
+                            egui::pos2(theme_btn_rect.left() + 11.0, theme_btn_rect.center().y),
+                            6.5,
+                            accent,
+                        );
+                        let chevy = if self.theme_menu_open { -2.0_f32 } else { 2.0_f32 };
+                        let cx = theme_btn_rect.right() - 9.5;
+                        let cy = theme_btn_rect.center().y;
+                        let chev_col = if self.theme_menu_open {
+                            on_secondary_container
+                        } else {
+                            text_secondary
+                        };
+                        ui.painter().line_segment(
+                            [egui::pos2(cx - 3.5, cy - chevy), egui::pos2(cx, cy + chevy)],
+                            egui::Stroke::new(1.6_f32, chev_col),
+                        );
+                        ui.painter().line_segment(
+                            [egui::pos2(cx, cy + chevy), egui::pos2(cx + 3.5, cy - chevy)],
+                            egui::Stroke::new(1.6_f32, chev_col),
+                        );
+                        if theme_btn_resp.clicked() {
+                            self.theme_menu_open = !self.theme_menu_open;
+                        }
+
+                        let target_tm = if self.theme_menu_open { 1.0_f32 } else { 0.0_f32 };
+                        let tm_k = 1.0 - (-dt * 14.0).exp();
+                        self.theme_menu_anim += (target_tm - self.theme_menu_anim) * tm_k;
+                        if (self.theme_menu_anim - target_tm).abs() < 0.005 {
+                            self.theme_menu_anim = target_tm;
+                        } else {
+                            ctx.request_repaint();
+                        }
+
+                        if self.theme_menu_anim > 0.02 {
+                            let anim = self.theme_menu_anim;
+                            let count = Md3Theme::ALL.len();
+                            let drop_w = 36.0_f32;
+                            let full_h = count as f32 * 26.0 + 10.0;
+                            let cur_h = (full_h * anim).max(8.0);
+                            let drop_pos = egui::pos2(
+                                theme_btn_rect.center().x - drop_w * 0.5,
+                                theme_btn_rect.bottom() + 6.0,
+                            );
+                            let area_resp = egui::Area::new(egui::Id::new("theme_color_dropdown"))
+                                .order(egui::Order::Foreground)
+                                .fixed_pos(drop_pos)
+                                .show(ctx, |ui| {
+                                    let clip_rect =
+                                        egui::Rect::from_min_size(drop_pos, egui::vec2(drop_w, cur_h));
+                                    ui.set_clip_rect(clip_rect);
+                                    egui::Frame::new()
+                                        .fill(surface)
+                                        .stroke(egui::Stroke::new(1.0_f32, well))
+                                        .corner_radius(egui::CornerRadius::same(16))
+                                        .inner_margin(egui::Margin::symmetric(0, 5))
+                                        .show(ui, |ui| {
+                                            ui.set_width(drop_w);
+                                            ui.vertical_centered(|ui| {
+                                                for (i, &t_opt) in Md3Theme::ALL.iter().enumerate() {
+                                                    let item_t = ((anim * count as f32 - i as f32 * 0.45).clamp(0.0, 1.0)) as f32;
+                                                    let (_, _, _, _, swatch_col, _, _, _) = t_opt.colors();
+                                                    let (dot_rect, dot_resp) = ui.allocate_exact_size(
+                                                        egui::vec2(26.0, 26.0),
+                                                        egui::Sense::click(),
+                                                    );
+                                                    let r = (if dot_resp.hovered() { 8.5 } else { 7.5 }) * item_t;
+                                                    if r > 0.5 {
+                                                        ui.painter().circle_filled(
+                                                            dot_rect.center(),
+                                                            r,
+                                                            swatch_col,
+                                                        );
+                                                        if self.theme == t_opt {
+                                                            ui.painter().circle_stroke(
+                                                                dot_rect.center(),
+                                                                r + 2.2,
+                                                                egui::Stroke::new(1.5_f32, text_primary),
+                                                            );
+                                                        }
+                                                    }
+                                                    if dot_resp.clicked() {
+                                                        self.theme = t_opt;
+                                                        self.theme_menu_open = false;
+                                                        self.save_settings();
+                                                    }
+                                                }
+                                            });
+                                        });
+                                });
+                            if ctx.input(|i| i.pointer.any_click())
+                                && !theme_btn_resp.hovered()
+                                && !area_resp.response.hovered()
+                            {
+                                self.theme_menu_open = false;
                             }
                         }
                         ui.add_space(8.0);
