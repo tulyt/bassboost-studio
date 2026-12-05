@@ -1,6 +1,6 @@
+![BassBoost Studio Banner](assets/banner.gif)
+
 <div align="center">
-  <img src="assets/banner.gif" alt="BassBoost Studio Banner" width="100%" />
-  <br /><br />
   <p><strong>Native Windows audio &amp; bass-boost engine in Rust — Material Design 3 Expressive UI powered by FFmpeg</strong></p>
 
   <p>
