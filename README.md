@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="assets/icon.png" alt="BassBoost Studio" width="84" height="84" />
-  <h1>BassBoost Studio</h1>
+  <img src="assets/banner.png" alt="BassBoost Studio Banner" width="100%" />
+  <br /><br />
   <p><strong>Native Windows audio &amp; bass-boost engine in Rust — Material Design 3 Expressive UI powered by FFmpeg</strong></p>
 
   <p>
