@@ -1,4 +1,4 @@
-![BassBoost Studio Banner](assets/banner.gif)
+![BassBoost Studio](assets/preview.gif)
 
 <div align="center">
   <p><strong>Native Windows audio &amp; bass-boost engine in Rust — Material Design 3 Expressive UI powered by FFmpeg</strong></p>
