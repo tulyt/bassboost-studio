@@ -25,7 +25,6 @@
   <p>
     <a href="https://tulyt.github.io/bassboost-studio/"><strong>🌐 Website</strong></a> &nbsp;·&nbsp;
     <a href="https://github.com/tulyt/bassboost-studio/releases/latest"><strong>⬇️ Download v0.7.0 (.exe)</strong></a> &nbsp;·&nbsp;
-    <a href="#-live-preview"><strong>🎬 Preview</strong></a> &nbsp;·&nbsp;
     <a href="#-audio-pipeline"><strong>⚙️ Pipeline</strong></a> &nbsp;·&nbsp;
     <a href="#-all-44-audio-modes"><strong>🎛️ 44 Modes</strong></a> &nbsp;·&nbsp;
     <a href="#-quick-start"><strong>🚀 Quick Start</strong></a> &nbsp;·&nbsp;
@@ -72,16 +71,6 @@
     </td>
   </tr>
 </table>
-
----
-
-## 🎬 Live Preview
-
-<div align="center">
-  <img src="assets/preview.gif" alt="BassBoost Studio Live Demo" width="100%" />
-  <br />
-  <sub><em>Live theme morphing, 44-mode search, interactive 8D trajectory pad, and one-click rendering.</em></sub>
-</div>
 
 ---
 
