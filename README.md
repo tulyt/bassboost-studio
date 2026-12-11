@@ -80,12 +80,12 @@ Every render builds an exact, phase-clean FFmpeg filtergraph tailored to your se
 
 ```mermaid
 flowchart LR
-    A["🎵 Input<br/>18 Audio & Video Formats"] --> B["✂️ Trim & Fade<br/>From / To · Fade In / Out"]
-    B --> C["🎚️ Split-Band DSP<br/>Sub 35–80 Hz · Treble · 8D Pad"]
-    C --> D["🎛️ Mode Stack<br/>Up to 3 of 44 Modes"]
-    D --> E["🛡️ Anti-Clip Limiter<br/>True-Peak -1.0 dBTP"]
-    E --> F["📊 EBU R128 Meter<br/>Integrated LUFS & dBTP"]
-    F --> G["💾 Export<br/>7 Formats + ID3 & Cover"]
+    A["Input: 18 Formats"] --> B["Trim & Fade"]
+    B --> C["Split-Band 35-80 Hz"]
+    C --> D["3-Effect Stack (44 Modes)"]
+    D --> E["True-Peak Limiter -1 dBTP"]
+    E --> F["EBU R128 LUFS Meter"]
+    F --> G["Export: 7 Formats + Tags"]
 ```
 
 ---
