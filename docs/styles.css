@@ -216,29 +216,98 @@ input {
 
 .ambient-glow {
   position: absolute;
-  top: 280px;
+  top: 220px;
   left: 50%;
   transform: translateX(-50%);
-  width: 900px;
-  height: 420px;
+  width: 960px;
+  height: 460px;
   pointer-events: none;
   z-index: 0;
-  animation: glowBreathe 7s ease-in-out infinite;
-  transition: filter 260ms var(--ease), opacity 260ms var(--ease);
+  animation: glowDrift 11s ease-in-out infinite;
+  transition: filter 420ms var(--ease), opacity 420ms var(--ease);
+}
+
+.hero-aurora {
+  position: absolute;
+  inset: -120px -10% 140px;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.hero-aurora::before,
+.hero-aurora::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(95px);
+  will-change: transform, opacity;
+}
+
+.hero-aurora::before {
+  width: 640px;
+  height: 380px;
+  left: calc(50% - 440px);
+  top: 190px;
+  background: radial-gradient(circle, rgba(41, 151, 255, 0.42) 0%, rgba(100, 210, 255, 0.16) 45%, transparent 72%);
+  animation: auroraBlue 12s ease-in-out infinite;
+}
+
+.hero-aurora::after {
+  width: 620px;
+  height: 380px;
+  left: calc(50% - 140px);
+  top: 230px;
+  background: radial-gradient(circle, rgba(191, 90, 242, 0.38) 0%, rgba(255, 55, 95, 0.14) 48%, transparent 72%);
+  animation: auroraPurple 14s ease-in-out infinite;
 }
 
 .ambient-glow.is-drop {
-  filter: brightness(1.45) saturate(1.25);
+  filter: brightness(1.35) saturate(1.2);
 }
 
-@keyframes glowBreathe {
+@keyframes glowDrift {
   0%, 100% {
     transform: translateX(-50%) scale(1) translateY(0);
+    opacity: 0.88;
+  }
+  33% {
+    transform: translateX(calc(-50% + 28px)) scale(1.06) translateY(-14px);
+    opacity: 1;
+  }
+  66% {
+    transform: translateX(calc(-50% - 24px)) scale(1.03) translateY(10px);
+    opacity: 0.94;
+  }
+}
+
+@keyframes auroraBlue {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.72;
+  }
+  33% {
+    transform: translate3d(110px, -36px, 0) scale(1.16);
+    opacity: 0.95;
+  }
+  66% {
+    transform: translate3d(-60px, 28px, 0) scale(0.94);
+    opacity: 0.8;
+  }
+}
+
+@keyframes auroraPurple {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.68;
+  }
+  33% {
+    transform: translate3d(-100px, 30px, 0) scale(1.14);
     opacity: 0.92;
   }
-  50% {
-    transform: translateX(-50%) scale(1.07) translateY(-10px);
-    opacity: 1;
+  66% {
+    transform: translate3d(70px, -40px, 0) scale(0.96);
+    opacity: 0.78;
   }
 }
 

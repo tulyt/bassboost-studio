@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="BassBoost Studio v0.7.0: native Windows audio engine written in Rust with 44 presets, effect stack, batch folder processing, 10 themes, and 7 export formats.">
   <title>BassBoost Studio — Pro Edition</title>
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
   <header class="subnav">
@@ -27,6 +27,7 @@
   <main id="top">
     <!-- Section / Apple Hero -->
     <section class="hero-section">
+      <div class="hero-aurora" aria-hidden="true"></div>
       <img class="ambient-glow" src="assets/ambient-glow.svg" width="900" height="420" alt="" aria-hidden="true">
       <div class="container hero-inner">
         <p class="hero-eyebrow" data-i18n="heroEyebrow">BassBoost Studio v0.7.0</p>
@@ -572,43 +573,60 @@
       });
 
       const start = performance.now();
+      let lastNow = start;
+      const curScales = bars.map(() => 1);
+      const curBright = bars.map(() => 1);
+
       function frame(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) * 0.001));
+        lastNow = now;
         const t = (now - start) * 0.001;
-        // Simulated 128 BPM sub-bass kick envelope
-        const beatPhase = (t * (128 / 60)) % 1;
-        const kick = Math.pow(Math.max(0, 1 - beatPhase * 3.2), 2.2);
+
+        // Smooth organic low-frequency swell (no sharp jumps)
+        const swell = 0.5 + 0.5 * Math.sin(t * 1.9);
+        const smoothPulse = Math.pow(swell, 1.8);
 
         if (shock) {
-          shock.age += 0.042;
-          if (shock.age > 1.35) shock = null;
+          shock.age += dt * 1.35;
+          if (shock.age > 1.5) shock = null;
         }
+
+        const easeRate = 1 - Math.exp(-dt * 7.5);
 
         bars.forEach((bar, i) => {
           const norm = i / (bars.length - 1);
           const isSub = i < 10;
-          const wave1 = Math.sin(t * (isSub ? 3.2 : 4.8) - i * 0.42) * (isSub ? 0.14 : 0.18);
-          const wave2 = Math.cos(t * (isSub ? 1.9 : 3.1) + i * 0.65) * 0.09;
-          const bassKick = isSub ? kick * (0.28 - Math.abs(i - 6) * 0.024) : kick * 0.06;
+          const wave1 = Math.sin(t * (isSub ? 1.85 : 2.35) - i * 0.36) * (isSub ? 0.14 : 0.16);
+          const wave2 = Math.sin(t * (isSub ? 1.15 : 1.55) + i * 0.52) * 0.08;
+          const subEnvelope = isSub ? (1 - Math.abs(i - 5.5) / 8) * smoothPulse * 0.18 : smoothPulse * 0.04;
 
           let hoverBoost = 0;
           if (hoverX >= 0) {
             const d = Math.abs(norm - hoverX);
-            if (d < 0.22) hoverBoost = (1 - d / 0.22) * 0.34;
+            if (d < 0.24) {
+              const u = 1 - d / 0.24;
+              hoverBoost = u * u * (3 - 2 * u) * 0.28;
+            }
           }
 
           let shockBoost = 0;
           if (shock) {
-            const waveDist = Math.abs(Math.abs(norm - shock.origin) - shock.age * 0.95);
-            if (waveDist < 0.18) {
-              shockBoost = (1 - waveDist / 0.18) * (1 - shock.age / 1.35) * 0.46;
+            const waveDist = Math.abs(Math.abs(norm - shock.origin) - shock.age * 0.78);
+            if (waveDist < 0.22) {
+              const u = 1 - waveDist / 0.22;
+              const fade = Math.max(0, 1 - shock.age / 1.5);
+              shockBoost = u * u * (3 - 2 * u) * fade * 0.36;
             }
           }
 
-          const scale = Math.max(0.32, Math.min(1.42, 0.92 + wave1 + wave2 + bassKick + hoverBoost + shockBoost));
-          bar.style.transform = `scaleY(${scale.toFixed(3)})`;
+          const targetScale = Math.max(0.55, Math.min(1.32, 0.96 + wave1 + wave2 + subEnvelope + hoverBoost + shockBoost));
+          curScales[i] += (targetScale - curScales[i]) * easeRate;
+          bar.style.transform = `scaleY(${curScales[i].toFixed(4)})`;
+
           if (isSub) {
-            const bright = 1 + kick * 0.22 + hoverBoost * 0.5 + shockBoost * 0.7;
-            bar.style.filter = `brightness(${bright.toFixed(2)})`;
+            const targetBright = 1 + smoothPulse * 0.14 + hoverBoost * 0.45 + shockBoost * 0.55;
+            curBright[i] += (targetBright - curBright[i]) * easeRate;
+            bar.style.filter = `brightness(${curBright[i].toFixed(3)})`;
           }
         });
 
