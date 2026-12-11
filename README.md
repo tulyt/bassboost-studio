@@ -1,6 +1,6 @@
 <div align="center">
   <a href="https://tulyt.github.io/bassboost-studio/">
-    <img src="assets/preview.gif" alt="BassBoost Studio" width="100%" />
+    <img src="assets/preview_winter.gif" alt="BassBoost Studio" width="100%" />
   </a>
 
   <br /><br />
