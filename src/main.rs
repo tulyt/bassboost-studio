@@ -43,6 +43,7 @@ enum Md3Theme {
     Peach,
     Crimson,
     Mono,
+    Frost,
 }
 
 impl Md3Theme {
@@ -57,6 +58,7 @@ impl Md3Theme {
         Self::Peach,
         Self::Crimson,
         Self::Mono,
+        Self::Frost,
     ];
 
     fn as_str(self) -> &'static str {
@@ -71,6 +73,7 @@ impl Md3Theme {
             Self::Peach => "peach",
             Self::Crimson => "crimson",
             Self::Mono => "mono",
+            Self::Frost => "frost",
         }
     }
 
@@ -85,6 +88,7 @@ impl Md3Theme {
             "peach" => Self::Peach,
             "crimson" => Self::Crimson,
             "mono" => Self::Mono,
+            "frost" => Self::Frost,
             _ => Self::Lilac,
         }
     }
@@ -191,6 +195,16 @@ impl Md3Theme {
                 egui::Color32::from_rgb(28, 28, 32),
                 egui::Color32::from_rgb(66, 66, 74),
                 egui::Color32::from_rgb(240, 240, 245),
+            ),
+            Self::Frost => (
+                egui::Color32::from_rgb(13, 18, 28),
+                egui::Color32::from_rgb(23, 31, 46),
+                egui::Color32::from_rgb(32, 43, 62),
+                egui::Color32::from_rgb(18, 25, 38),
+                egui::Color32::from_rgb(186, 230, 255),
+                egui::Color32::from_rgb(10, 38, 66),
+                egui::Color32::from_rgb(34, 62, 94),
+                egui::Color32::from_rgb(224, 244, 255),
             ),
         }
     }
@@ -521,6 +535,20 @@ const MODES: &[Mode] = &[
         suffix: "_night_drive",
         filter_flag: "-af",
         filter_expr: "bass=g=11:f=68:w=0.6,treble=g=-2:f=8000,alimiter=limit=0.95",
+    },
+    Mode {
+        label_ru: "45. Winter Lo-Fi Chill — зимний уютный бас + тёплое эхо",
+        label_en: "45. Winter Lo-Fi Chill — cozy winter sub + warm echo",
+        suffix: "_winter_lofi",
+        filter_flag: "-af",
+        filter_expr: "asetrate=44100*0.92,aresample=44100,lowpass=f=6800,bass=g=12:f=62:w=0.6,aecho=0.8:0.86:55|95:0.28|0.20,alimiter=limit=0.94",
+    },
+    Mode {
+        label_ru: "46. Frost Phonk / Ice Sub — ледяной саб 40 Гц + хрустящий верх",
+        label_en: "46. Frost Phonk / Ice Sub — icy 40Hz sub + crisp frosted highs",
+        suffix: "_frost_phonk",
+        filter_flag: "-filter_complex",
+        filter_expr: "[0:a]asplit=2[low][high];[low]lowpass=f=130,bass=g=21:f=40:w=0.5,asoftclip=type=tanh,volume=5dB[b];[high]highpass=f=130,treble=g=5:f=7500[h];[b][h]amix=inputs=2:normalize=0,alimiter=limit=0.96",
     },
 ];
 
@@ -1038,6 +1066,62 @@ struct BassBoostApp {
     theme_menu_anim: f32,
     preview_theme: Option<Md3Theme>,
     cur_palette: [[f32; 3]; 8],
+    winter_mode: bool,
+    snowflakes: Vec<Snowflake>,
+}
+
+struct Snowflake {
+    x: f32,
+    y: f32,
+    r: f32,
+    speed: f32,
+    phase: f32,
+    drift: f32,
+    alpha: u8,
+}
+
+fn init_snowflakes() -> Vec<Snowflake> {
+    let mut seed: u32 = 0x51A0_2026;
+    let mut next_f = || -> f32 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        ((seed >> 8) & 0xFFFF) as f32 / 65535.0
+    };
+    (0..58)
+        .map(|_| {
+            let depth = next_f();
+            Snowflake {
+                x: next_f(),
+                y: next_f(),
+                r: 1.4 + depth * 2.6,
+                speed: 0.032 + depth * 0.068,
+                phase: next_f() * std::f32::consts::TAU,
+                drift: 0.012 + next_f() * 0.022,
+                alpha: (55.0 + depth * 125.0) as u8,
+            }
+        })
+        .collect()
+}
+
+fn draw_snowflake_icon(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    color: egui::Color32,
+) {
+    let stroke = egui::Stroke::new(1.35_f32, color);
+    for i in 0..3 {
+        let a = (i as f32) * (std::f32::consts::PI / 3.0);
+        let dx = a.cos() * radius;
+        let dy = a.sin() * radius;
+        painter.line_segment(
+            [
+                egui::pos2(center.x - dx, center.y - dy),
+                egui::pos2(center.x + dx, center.y + dy),
+            ],
+            stroke,
+        );
+    }
+    painter.circle_filled(center, 1.4, color);
 }
 
 fn palette_to_arr(theme: Md3Theme) -> [[f32; 3]; 8] {
@@ -1108,7 +1192,9 @@ impl BassBoostApp {
             theme_menu_open: false,
             theme_menu_anim: 0.0,
             preview_theme: None,
-            cur_palette: palette_to_arr(Md3Theme::Lilac),
+            cur_palette: palette_to_arr(Md3Theme::Frost),
+            winter_mode: true,
+            snowflakes: init_snowflakes(),
         };
         app.load_settings();
         app.cur_palette = palette_to_arr(app.theme);
@@ -1175,6 +1261,7 @@ impl BassBoostApp {
                     }
                     "anti_clip" => self.anti_clip = v == "true",
                     "keep_metadata" => self.keep_metadata = v == "true",
+                    "winter_mode" => self.winter_mode = v == "true",
                     "favorites" => {
                         self.favorites = v
                             .split(',')
@@ -1218,7 +1305,7 @@ impl BassBoostApp {
             .collect::<Vec<_>>()
             .join(",");
         let mut data = format!(
-            "lang={}\ntheme={}\nformat={}\nvolume={}\nbass={}\nspeed_8d={:.2}\npan_8d={}\nmulti_mode={}\ntempo_switches={}\nsub_hz={}\ntreble_db={:.1}\nanti_clip={}\nkeep_metadata={}\nfavorites={}\n",
+            "lang={}\ntheme={}\nformat={}\nvolume={}\nbass={}\nspeed_8d={:.2}\npan_8d={}\nmulti_mode={}\ntempo_switches={}\nsub_hz={}\ntreble_db={:.1}\nanti_clip={}\nkeep_metadata={}\nwinter_mode={}\nfavorites={}\n",
             if self.lang == Lang::En { "en" } else { "ru" },
             self.theme.as_str(),
             fmt_idx,
@@ -1232,6 +1319,7 @@ impl BassBoostApp {
             self.treble_db,
             self.anti_clip,
             self.keep_metadata,
+            self.winter_mode,
             favs
         );
         for p in &self.presets {
@@ -2033,7 +2121,36 @@ impl eframe::App for BassBoostApp {
                             }
                             self.save_settings();
                         }
-                        ui.add_space(12.0);
+                        ui.add_space(8.0);
+                        // Winter Vibe toggle button (6-ray vector snowflake)
+                        let winter_tip = if self.winter_mode {
+                            self.t("Зимний вайб: ВКЛ", "Winter vibe: ON")
+                        } else {
+                            self.t("Зимний вайб: ВЫКЛ", "Winter vibe: OFF")
+                        };
+                        let (snow_rect, snow_resp) =
+                            ui.allocate_exact_size(egui::vec2(26.0, 22.0), egui::Sense::click());
+                        let snow_resp = snow_resp.on_hover_text(winter_tip);
+                        let snow_bg = if self.winter_mode {
+                            secondary_container
+                        } else if snow_resp.hovered() {
+                            well
+                        } else {
+                            egui::Color32::from_rgba_unmultiplied(well.r(), well.g(), well.b(), 140)
+                        };
+                        ui.painter().rect_filled(snow_rect, egui::CornerRadius::same(11), snow_bg);
+                        let snow_col = if self.winter_mode {
+                            accent
+                        } else {
+                            text_muted
+                        };
+                        draw_snowflake_icon(ui.painter(), snow_rect.center(), 5.5, snow_col);
+                        if snow_resp.clicked() {
+                            self.winter_mode = !self.winter_mode;
+                            self.save_settings();
+                        }
+
+                        ui.add_space(8.0);
                         // Single compact Material 3 color-dot dropdown button
                         let (theme_btn_rect, theme_btn_resp) =
                             ui.allocate_exact_size(egui::vec2(34.0, 22.0), egui::Sense::click());
@@ -2573,7 +2690,7 @@ impl eframe::App for BassBoostApp {
                                     ui.horizontal(|ui| {
                                         ui.label(egui::RichText::new(self.t("Режимы", "Presets")).size(13.0).color(text_secondary));
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            ui.label(egui::RichText::new("44").size(12.0).color(text_muted));
+                                            ui.label(egui::RichText::new(MODES.len().to_string()).size(12.0).color(text_muted));
                                             ui.add_space(6.0);
                                             let stack_lbl = if self.multi_mode {
                                                 self.t("Стек (до 3): ВКЛ", "Stack (max 3): ON")
@@ -2834,6 +2951,91 @@ impl eframe::App for BassBoostApp {
                     );
                 });
             });
+
+        if self.winter_mode {
+            let winter_p = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("winter_vibe_overlay"),
+            ));
+            let srect = ctx.screen_rect();
+            let now_w = ctx.input(|i| i.time) as f32;
+            let dt_w = dt_col;
+
+            // Festive fairy-lights garland along the top edge
+            let bulbs = 22_usize;
+            let bulb_palette = [
+                egui::Color32::from_rgb(255, 214, 112), // warm gold
+                egui::Color32::from_rgb(152, 224, 255), // ice blue
+                egui::Color32::from_rgb(166, 242, 209), // mint
+                egui::Color32::from_rgb(255, 168, 178), // cozy coral
+                egui::Color32::from_rgb(208, 188, 255), // lilac
+            ];
+            let mut wire_pts = Vec::with_capacity(bulbs + 1);
+            for i in 0..=bulbs {
+                let u = i as f32 / bulbs as f32;
+                let x = srect.left() + u * srect.width();
+                let sag = ((u * 4.0 * std::f32::consts::PI).sin().abs()) * 7.0;
+                wire_pts.push(egui::pos2(x, srect.top() + 2.0 + sag));
+            }
+            winter_p.add(egui::Shape::line(
+                wire_pts.clone(),
+                egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(200, 220, 240, 38)),
+            ));
+            for (i, pt) in wire_pts.iter().enumerate().skip(1).take(bulbs - 1) {
+                let c = bulb_palette[i % bulb_palette.len()];
+                let twinkle = 0.55 + 0.45 * (now_w * 2.4 + i as f32 * 0.9).sin();
+                let glow_a = (26.0 * twinkle) as u8;
+                let core_a = (150.0 + 100.0 * twinkle) as u8;
+                let bp = egui::pos2(pt.x, pt.y + 3.0);
+                winter_p.circle_filled(
+                    bp,
+                    8.5,
+                    egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), glow_a),
+                );
+                winter_p.circle_filled(
+                    bp,
+                    2.6,
+                    egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), core_a),
+                );
+            }
+
+            // Interactive drifting snowfall (gently swirls away from cursor)
+            let mx = self.smooth_mx;
+            let my = self.smooth_my;
+            let has_mouse = self.lens_alpha > 0.05;
+            for f in &mut self.snowflakes {
+                f.y += f.speed * dt_w;
+                f.x += (now_w * 0.9 + f.phase).sin() * f.drift * dt_w;
+                if f.y > 1.03 {
+                    f.y = -0.03;
+                    f.x = (f.x + 0.37).fract();
+                }
+                if f.x < -0.02 {
+                    f.x = 1.02;
+                } else if f.x > 1.02 {
+                    f.x = -0.02;
+                }
+                let mut sx = srect.left() + f.x * srect.width();
+                let mut sy = srect.top() + f.y * srect.height();
+                if has_mouse {
+                    let dx = sx - mx;
+                    let dy = sy - my;
+                    let dist = (dx * dx + dy * dy).sqrt();
+                    if dist < 110.0 && dist > 1.0 {
+                        let push = (1.0 - dist / 110.0) * 18.0;
+                        sx += (dx / dist) * push;
+                        sy += (dy / dist) * push;
+                    }
+                }
+                let col = egui::Color32::from_rgba_unmultiplied(228, 244, 255, f.alpha);
+                if f.r > 3.2 {
+                    draw_snowflake_icon(&winter_p, egui::pos2(sx, sy), f.r, col);
+                } else {
+                    winter_p.circle_filled(egui::pos2(sx, sy), f.r, col);
+                }
+            }
+            ctx.request_repaint();
+        }
 
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let painter = ctx.layer_painter(egui::LayerId::new(
