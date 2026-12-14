@@ -2,6 +2,12 @@
 
 All notable changes to **BassBoost Studio** are documented in this file.
 
+## [0.7.1] — 2026-12-11 — Winter Update
+### Added / Добавлено
+- **Interactive Snowfall & Twinkling Fairy-Lights Garland** with a quick snowflake toggle button in the top bar.
+- **New `Frost` MD3 Theme** (11 themes total) with icy `#BAE6FF` accent.
+- **2 New Winter Modes (46 total):** `45. Winter Lo-Fi Chill` (`_winter_lofi`) and `46. Frost Phonk / Ice Sub` (`_frost_phonk`).
+
 ## [0.7.0] — 2026-11-28
 ### Added / Добавлено
 - **10 Material Design 3 Color Themes** (`Lilac`, `Ocean`, `Cyan`, `Mint`, `Emerald`, `Gold`, `Orange`, `Peach`, `Crimson`, `Mono`) in a compact dropdown with **live hover preview** and **smooth palette crossfade**.
