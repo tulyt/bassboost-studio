@@ -1,12 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use eframe::egui;
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -289,14 +291,14 @@ const MODES: &[Mode] = &[
         label_en: "9. Slowed + Reverb — 0.85x speed + echo + bass",
         suffix: "_slowed_reverb",
         filter_flag: "-af",
-        filter_expr: "asetrate=44100*0.85,aresample=44100,bass=g=10:f=70:w=0.6,aecho=0.8:0.88:60|90:0.35|0.25,alimiter=limit=0.95",
+        filter_expr: "aresample=44100,asetrate=44100*0.85,aresample=44100,bass=g=10:f=70:w=0.6,aecho=0.8:0.88:60|90:0.35|0.25,alimiter=limit=0.95",
     },
     Mode {
         label_ru: "10. Nightcore + Bass — ускорение 1.25x + бас",
         label_en: "10. Nightcore + Bass — 1.25x speed + punchy bass",
         suffix: "_nightcore",
         filter_flag: "-af",
-        filter_expr: "asetrate=44100*1.25,aresample=44100,bass=g=12:f=80:w=0.6,alimiter=limit=0.95",
+        filter_expr: "aresample=44100,asetrate=44100*1.25,aresample=44100,bass=g=12:f=80:w=0.6,alimiter=limit=0.95",
     },
     Mode {
         label_ru: "11. 8D Audio + Bass — звук вокруг головы + реверб",
@@ -310,14 +312,14 @@ const MODES: &[Mode] = &[
         label_en: "12. Deep Demon + Bass — deep pitch, same tempo",
         suffix: "_demon",
         filter_flag: "-af",
-        filter_expr: "asetrate=44100*0.72,aresample=44100,atempo=1.38,bass=g=16:f=75:w=0.6,alimiter=limit=0.95",
+        filter_expr: "aresample=44100,asetrate=44100*0.72,aresample=44100,atempo=1.38,bass=g=16:f=75:w=0.6,alimiter=limit=0.95",
     },
     Mode {
         label_ru: "13. Vaporwave Underwater — под водой + замедление 0.9x",
         label_en: "13. Vaporwave Underwater — muffled underwater + 0.9x",
         suffix: "_underwater",
         filter_flag: "-af",
-        filter_expr: "asetrate=44100*0.9,aresample=44100,lowpass=f=900,bass=g=14:f=70:w=0.6,aecho=0.8:0.85:50:0.3,alimiter=limit=0.95",
+        filter_expr: "aresample=44100,asetrate=44100*0.9,aresample=44100,lowpass=f=900,bass=g=14:f=70:w=0.6,aecho=0.8:0.85:50:0.3,alimiter=limit=0.95",
     },
     Mode {
         label_ru: "14. Concert Stadium — огромный зал + мощный саб",
@@ -366,21 +368,21 @@ const MODES: &[Mode] = &[
         label_en: "20. Chipmunk / Helium + Bass — high pitch, same tempo",
         suffix: "_chipmunk",
         filter_flag: "-af",
-        filter_expr: "asetrate=44100*1.45,aresample=44100,atempo=0.69,bass=g=12:f=80:w=0.6,alimiter=limit=0.95",
+        filter_expr: "aresample=44100,asetrate=44100*1.45,aresample=44100,atempo=0.69,bass=g=12:f=80:w=0.6,alimiter=limit=0.95",
     },
     Mode {
         label_ru: "21. Double Speed (2x) + Bass — турбо-ускорение x2",
         label_en: "21. Double Speed (2x) + Bass — turbo 2x speed",
         suffix: "_2x_speed",
         filter_flag: "-af",
-        filter_expr: "asetrate=44100*2.0,aresample=44100,bass=g=14:f=80:w=0.6,alimiter=limit=0.95",
+        filter_expr: "aresample=44100,asetrate=44100*2.0,aresample=44100,bass=g=14:f=80:w=0.6,alimiter=limit=0.95",
     },
     Mode {
         label_ru: "22. Super Slowed (0.65x) — ультра-замедление + глубокое эхо",
         label_en: "22. Super Slowed (0.65x) — ultra slowed + deep reverb",
         suffix: "_super_slowed",
         filter_flag: "-af",
-        filter_expr: "asetrate=44100*0.65,aresample=44100,bass=g=14:f=65:w=0.6,aecho=0.8:0.9:90|150:0.4|0.3,alimiter=limit=0.95",
+        filter_expr: "aresample=44100,asetrate=44100*0.65,aresample=44100,bass=g=14:f=65:w=0.6,aecho=0.8:0.9:90|150:0.4|0.3,alimiter=limit=0.95",
     },
     Mode {
         label_ru: "23. Tremolo Helicopter — пульсирующий вертолёт + бас",
@@ -429,7 +431,7 @@ const MODES: &[Mode] = &[
         label_en: "29. Nightcore Extreme (1.45x) — hyper speed + bass",
         suffix: "_nightcore_x",
         filter_flag: "-af",
-        filter_expr: "asetrate=44100*1.45,aresample=44100,bass=g=14:f=85:w=0.6,alimiter=limit=0.95",
+        filter_expr: "aresample=44100,asetrate=44100*1.45,aresample=44100,bass=g=14:f=85:w=0.6,alimiter=limit=0.95",
     },
     Mode {
         label_ru: "30. Deep Cave Echo — глубокая пещера + длинное эхо",
@@ -541,7 +543,7 @@ const MODES: &[Mode] = &[
         label_en: "45. Winter Lo-Fi Chill — cozy winter sub + warm echo",
         suffix: "_winter_lofi",
         filter_flag: "-af",
-        filter_expr: "asetrate=44100*0.92,aresample=44100,lowpass=f=6800,bass=g=12:f=62:w=0.6,aecho=0.8:0.86:55|95:0.28|0.20,alimiter=limit=0.94",
+        filter_expr: "aresample=44100,asetrate=44100*0.92,aresample=44100,lowpass=f=6800,bass=g=12:f=62:w=0.6,aecho=0.8:0.86:55|95:0.28|0.20,alimiter=limit=0.94",
     },
     Mode {
         label_ru: "46. Frost Phonk / Ice Sub — ледяной саб 40 Гц + хрустящий верх",
@@ -632,13 +634,15 @@ fn build_drawn_8d_filter(points: &[egui::Pos2], speed_hz: f32) -> String {
     )
 }
 
-fn probe_duration(ffmpeg: &std::path::Path, input: &std::path::Path) -> f64 {
+fn probe_duration(ffmpeg: &std::path::Path, input: &std::path::Path) -> Option<f64> {
     let mut cmd = Command::new(ffmpeg);
     #[cfg(target_os = "windows")]
     cmd.creation_flags(0x08000000);
-    let Ok(out) = cmd.arg("-i").arg(input).output() else {
-        return 60.0;
-    };
+    let out = cmd
+        .args(["-nostdin", "-hide_banner", "-nostats", "-i"])
+        .arg(input)
+        .output()
+        .ok()?;
     let text = String::from_utf8_lossy(&out.stderr);
     for line in text.lines() {
         if let Some(pos) = line.find("Duration:") {
@@ -646,18 +650,18 @@ fn probe_duration(ffmpeg: &std::path::Path, input: &std::path::Path) -> f64 {
             if let Some(end) = rest.find(',') {
                 let parts: Vec<&str> = rest[..end].trim().split(':').collect();
                 if parts.len() == 3 {
-                    let h: f64 = parts[0].parse().unwrap_or(0.0);
-                    let m: f64 = parts[1].parse().unwrap_or(0.0);
-                    let s: f64 = parts[2].parse().unwrap_or(0.0);
+                    let h: f64 = parts[0].parse().ok()?;
+                    let m: f64 = parts[1].parse().ok()?;
+                    let s: f64 = parts[2].parse().ok()?;
                     let total = h * 3600.0 + m * 60.0 + s;
-                    if total > 1.5 {
-                        return total;
+                    if total.is_finite() && total > 0.05 {
+                        return Some(total);
                     }
                 }
             }
         }
     }
-    60.0
+    None
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -744,23 +748,7 @@ fn find_ffmpeg_in_dir(dir: &std::path::Path, depth: u8) -> Option<PathBuf> {
 }
 
 fn find_ffmpeg() -> Option<PathBuf> {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let local = dir.join("ffmpeg.exe");
-            if local.is_file() {
-                return Some(local);
-            }
-        }
-    }
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            let candidate = dir.join("ffmpeg.exe");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-
+    // 1. Trusted system / package-manager install paths first (no Downloads scanning)
     let mut candidates: Vec<PathBuf> = vec![
         PathBuf::from(r"C:\ffmpeg\bin\ffmpeg.exe"),
         PathBuf::from(r"C:\ffmpeg\ffmpeg.exe"),
@@ -793,27 +781,110 @@ fn find_ffmpeg() -> Option<PathBuf> {
     if let Ok(profile) = std::env::var("USERPROFILE") {
         let home = PathBuf::from(&profile);
         candidates.push(home.join("scoop").join("shims").join("ffmpeg.exe"));
-        let downloads = home.join("Downloads");
-        if downloads.is_dir() {
-            if let Ok(entries) = std::fs::read_dir(&downloads) {
-                for entry in entries.flatten() {
-                    let p = entry.path();
-                    if p.is_dir()
-                        && p.file_name()
-                            .and_then(|n| n.to_str())
-                            .map(|n| n.to_ascii_lowercase().contains("ffmpeg"))
-                            .unwrap_or(false)
-                    {
-                        if let Some(found) = find_ffmpeg_in_dir(&p, 2) {
-                            return Some(found);
-                        }
-                    }
-                }
+    }
+    if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
+        return Some(found);
+    }
+
+    // 2. PATH entries
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join("ffmpeg.exe");
+            if candidate.is_file() {
+                return Some(candidate);
             }
         }
     }
 
-    candidates.into_iter().find(|p| p.is_file())
+    // 3. Portable ffmpeg.exe placed next to bassboost_studio.exe
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let local = dir.join("ffmpeg.exe");
+            if local.is_file() {
+                return Some(local);
+            }
+        }
+    }
+
+    None
+}
+
+fn explorer_exe() -> PathBuf {
+    if let Ok(root) = std::env::var("SystemRoot") {
+        let p = PathBuf::from(root).join("explorer.exe");
+        if p.is_file() {
+            return p;
+        }
+    }
+    PathBuf::from(r"C:\Windows\explorer.exe")
+}
+
+fn sanitize_modes(modes: &mut Vec<usize>, multi_mode: bool) {
+    let mut clean: Vec<usize> = Vec::new();
+    for &i in modes.iter() {
+        if i < MODES.len() && !clean.contains(&i) {
+            clean.push(i);
+        }
+    }
+    if clean.is_empty() {
+        clean.push(2);
+    }
+    clean.truncate(if multi_mode { 3 } else { 1 });
+    *modes = clean;
+}
+
+fn mode_duration_factor(mode: &Mode) -> f64 {
+    match mode.suffix {
+        "_slowed_reverb" => 1.0 / 0.85,
+        "_nightcore" => 1.0 / 1.25,
+        "_underwater" => 1.0 / 0.9,
+        "_2x_speed" => 0.5,
+        "_super_slowed" => 1.0 / 0.65,
+        "_nightcore_x" => 1.0 / 1.45,
+        "_winter_lofi" => 1.0 / 0.92,
+        _ => 1.0,
+    }
+}
+
+fn safe_ffmpeg_path(p: &std::path::Path) -> PathBuf {
+    if p.is_relative() {
+        if let Some(s) = p.to_str() {
+            if s.starts_with('-') {
+                return PathBuf::from(".").join(p);
+            }
+        }
+    }
+    p.to_path_buf()
+}
+
+fn unique_output_path(desired: PathBuf, used: &mut Vec<PathBuf>) -> PathBuf {
+    let is_taken = |cand: &PathBuf, used: &[PathBuf]| -> bool {
+        cand.exists() || used.iter().any(|u| u == cand)
+    };
+    if !is_taken(&desired, used) {
+        used.push(desired.clone());
+        return desired;
+    }
+    let parent = desired.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let stem = desired
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("output")
+        .to_owned();
+    let ext = desired
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("mp3")
+        .to_owned();
+    for n in 1..=9999_u32 {
+        let cand = parent.join(format!("{stem} ({n}).{ext}"));
+        if !is_taken(&cand, used) {
+            used.push(cand.clone());
+            return cand;
+        }
+    }
+    used.push(desired.clone());
+    desired
 }
 
 fn scan_folder(dir: &std::path::Path) -> Vec<PathBuf> {
@@ -893,7 +964,7 @@ impl UserPreset {
             .map(|m| m.to_string())
             .collect::<Vec<_>>()
             .join(",");
-        let safe_name = self.name.replace('|', " ").replace('\n', " ");
+        let safe_name = self.name.replace(['|', '\n', '\r'], " ");
         format!(
             "{}|{}|{}|{}|{}|{}|{:.1}|{}|{}|{:.2}|{}",
             safe_name,
@@ -919,7 +990,8 @@ impl UserPreset {
         if name.is_empty() {
             return None;
         }
-        let modes: Vec<usize> = p[1]
+        let multi_mode = p[2] == "true";
+        let mut modes: Vec<usize> = p[1]
             .split(',')
             .filter_map(|x| x.trim().parse::<usize>().ok())
             .filter(|&i| i < MODES.len())
@@ -927,42 +999,72 @@ impl UserPreset {
         if modes.is_empty() {
             return None;
         }
+        sanitize_modes(&mut modes, multi_mode);
+        let treble_raw = p[6].parse::<f32>().ok()?;
+        let treble_db = if treble_raw.is_finite() {
+            treble_raw.clamp(-6.0, 12.0)
+        } else {
+            0.0
+        };
+        let speed_raw = p[9].parse::<f32>().unwrap_or(0.25);
+        let speed_8d = if speed_raw.is_finite() {
+            speed_raw.clamp(0.05, 1.50)
+        } else {
+            0.25
+        };
         Some(Self {
             name,
             modes,
-            multi_mode: p[2] == "true",
+            multi_mode,
             volume_level: p[3].parse::<u8>().ok()?.clamp(1, 60),
             bass_level: p[4].parse::<u8>().ok()?.clamp(1, 60),
             sub_hz: p[5].parse::<u16>().ok()?.clamp(30, 100),
-            treble_db: p[6].parse::<f32>().ok()?.clamp(-6.0, 12.0),
+            treble_db,
             format_idx: p[7].parse::<usize>().unwrap_or(0),
             pan_idx: p[8].parse::<usize>().unwrap_or(0),
-            speed_8d: p[9].parse::<f32>().unwrap_or(0.25).clamp(0.05, 1.50),
+            speed_8d,
             tempo_switches: p[10].parse::<u8>().unwrap_or(1).clamp(1, 8),
         })
     }
 }
 
-fn parse_time_sec(s: &str) -> Option<f64> {
+fn parse_time_sec(s: &str) -> Result<Option<f64>, ()> {
     let t = s.trim();
     if t.is_empty() {
-        return None;
+        return Ok(None);
     }
     let parts: Vec<&str> = t.split(':').collect();
-    match parts.len() {
-        1 => parts[0].replace(',', ".").parse::<f64>().ok().filter(|&v| v >= 0.0),
+    let val = match parts.len() {
+        1 => {
+            let v: f64 = parts[0].replace(',', ".").parse().map_err(|_| ())?;
+            if !v.is_finite() || v < 0.0 {
+                return Err(());
+            }
+            v
+        }
         2 => {
-            let m = parts[0].parse::<f64>().ok()?;
-            let sec = parts[1].replace(',', ".").parse::<f64>().ok()?;
-            Some((m * 60.0 + sec).max(0.0))
+            let m: u64 = parts[0].parse().map_err(|_| ())?;
+            let sec: f64 = parts[1].replace(',', ".").parse().map_err(|_| ())?;
+            if !sec.is_finite() || sec < 0.0 || sec >= 60.0 {
+                return Err(());
+            }
+            (m as f64) * 60.0 + sec
         }
         3 => {
-            let h = parts[0].parse::<f64>().ok()?;
-            let m = parts[1].parse::<f64>().ok()?;
-            let sec = parts[2].replace(',', ".").parse::<f64>().ok()?;
-            Some((h * 3600.0 + m * 60.0 + sec).max(0.0))
+            let h: u64 = parts[0].parse().map_err(|_| ())?;
+            let m: u64 = parts[1].parse().map_err(|_| ())?;
+            let sec: f64 = parts[2].replace(',', ".").parse().map_err(|_| ())?;
+            if m >= 60 || !sec.is_finite() || sec < 0.0 || sec >= 60.0 {
+                return Err(());
+            }
+            (h as f64) * 3600.0 + (m as f64) * 60.0 + sec
         }
-        _ => None,
+        _ => return Err(()),
+    };
+    if val.is_finite() && val >= 0.0 {
+        Ok(Some(val))
+    } else {
+        Err(())
     }
 }
 
@@ -1019,6 +1121,8 @@ fn draw_star(
     }
 }
 
+type RenderResult = Result<(PathBuf, Option<(f32, f32)>), String>;
+
 struct BassBoostApp {
     lang: Lang,
     theme: Md3Theme,
@@ -1051,7 +1155,9 @@ struct BassBoostApp {
     status: String,
     is_processing: bool,
     last_output: Option<PathBuf>,
-    rx: Option<Receiver<Result<(PathBuf, Option<(f32, f32)>), String>>>,
+    rx: Option<Receiver<RenderResult>>,
+    is_downloading_ffmpeg: bool,
+    ffmpeg_dl_rx: Option<Receiver<Result<PathBuf, String>>>,
     batch_done: Arc<AtomicUsize>,
     batch_total: Arc<AtomicUsize>,
     cancel_flag: Arc<AtomicBool>,
@@ -1140,9 +1246,12 @@ fn arr_to_color(rgb: [f32; 3]) -> egui::Color32 {
 impl BassBoostApp {
     fn new() -> Self {
         let folder_tracks = scan_exe_folder();
-        let initial_path = std::env::args()
+        let cli_arg = std::env::args_os()
             .nth(1)
-            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| s.into_string().ok())
+            .filter(|s| !s.trim().is_empty());
+        let has_cli_arg = cli_arg.is_some();
+        let initial_path = cli_arg
             .or_else(|| folder_tracks.first().map(|p| p.display().to_string()))
             .unwrap_or_default();
 
@@ -1179,6 +1288,8 @@ impl BassBoostApp {
             is_processing: false,
             last_output: None,
             rx: None,
+            is_downloading_ffmpeg: false,
+            ffmpeg_dl_rx: None,
             batch_done: Arc::new(AtomicUsize::new(0)),
             batch_total: Arc::new(AtomicUsize::new(0)),
             cancel_flag: Arc::new(AtomicBool::new(false)),
@@ -1197,6 +1308,9 @@ impl BassBoostApp {
             snowflakes: init_snowflakes(),
         };
         app.load_settings();
+        if has_cli_arg {
+            app.refresh_folder();
+        }
         app.cur_palette = palette_to_arr(app.theme);
         app
     }
@@ -1233,7 +1347,9 @@ impl BassBoostApp {
                     }
                     "speed_8d" => {
                         if let Ok(val) = v.parse::<f32>() {
-                            self.speed_8d = val.clamp(0.05, 1.50);
+                            if val.is_finite() {
+                                self.speed_8d = val.clamp(0.05, 1.50);
+                            }
                         }
                     }
                     "pan_8d" => {
@@ -1256,12 +1372,43 @@ impl BassBoostApp {
                     }
                     "treble_db" => {
                         if let Ok(val) = v.parse::<f32>() {
-                            self.treble_db = val.clamp(-6.0, 12.0);
+                            if val.is_finite() {
+                                self.treble_db = val.clamp(-6.0, 12.0);
+                            }
                         }
                     }
                     "anti_clip" => self.anti_clip = v == "true",
                     "keep_metadata" => self.keep_metadata = v == "true",
                     "winter_mode" => self.winter_mode = v == "true",
+                    "selected_modes" => {
+                        let m: Vec<usize> = v
+                            .split(',')
+                            .filter_map(|x| x.trim().parse::<usize>().ok())
+                            .collect();
+                        if !m.is_empty() {
+                            self.selected_modes = m;
+                        }
+                    }
+                    "trim_start" => {
+                        self.trim_start = v.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
+                    }
+                    "trim_end" => {
+                        self.trim_end = v.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
+                    }
+                    "fade_in" => {
+                        if let Ok(val) = v.parse::<f32>() {
+                            if val.is_finite() {
+                                self.fade_in_sec = val.clamp(0.0, 8.0);
+                            }
+                        }
+                    }
+                    "fade_out" => {
+                        if let Ok(val) = v.parse::<f32>() {
+                            if val.is_finite() {
+                                self.fade_out_sec = val.clamp(0.0, 8.0);
+                            }
+                        }
+                    }
                     "favorites" => {
                         self.favorites = v
                             .split(',')
@@ -1278,6 +1425,7 @@ impl BassBoostApp {
                 }
             }
         }
+        sanitize_modes(&mut self.selected_modes, self.multi_mode);
         if self.lang == Lang::En {
             self.status = "Drop an audio file or choose below".to_owned();
         }
@@ -1304,8 +1452,16 @@ impl BassBoostApp {
             .map(|i| i.to_string())
             .collect::<Vec<_>>()
             .join(",");
+        let sel_modes = self
+            .selected_modes
+            .iter()
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let t_start = self.trim_start.replace(['\n', '\r'], " ");
+        let t_end = self.trim_end.replace(['\n', '\r'], " ");
         let mut data = format!(
-            "lang={}\ntheme={}\nformat={}\nvolume={}\nbass={}\nspeed_8d={:.2}\npan_8d={}\nmulti_mode={}\ntempo_switches={}\nsub_hz={}\ntreble_db={:.1}\nanti_clip={}\nkeep_metadata={}\nwinter_mode={}\nfavorites={}\n",
+            "lang={}\ntheme={}\nformat={}\nvolume={}\nbass={}\nspeed_8d={:.2}\npan_8d={}\nmulti_mode={}\ntempo_switches={}\nsub_hz={}\ntreble_db={:.1}\nanti_clip={}\nkeep_metadata={}\nwinter_mode={}\nselected_modes={}\ntrim_start={}\ntrim_end={}\nfade_in={:.2}\nfade_out={:.2}\nfavorites={}\n",
             if self.lang == Lang::En { "en" } else { "ru" },
             self.theme.as_str(),
             fmt_idx,
@@ -1320,12 +1476,80 @@ impl BassBoostApp {
             self.anti_clip,
             self.keep_metadata,
             self.winter_mode,
+            sel_modes,
+            t_start,
+            t_end,
+            self.fade_in_sec,
+            self.fade_out_sec,
             favs
         );
         for p in &self.presets {
             data.push_str(&format!("preset={}\n", p.to_line()));
         }
-        let _ = std::fs::write(path, data);
+        let tmp = path.with_extension("ini.tmp");
+        if std::fs::write(&tmp, &data).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        } else {
+            let _ = std::fs::write(path, data);
+        }
+    }
+
+    fn start_ffmpeg_download(&mut self, ctx: &egui::Context) {
+        if self.is_downloading_ffmpeg {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.ffmpeg_dl_rx = Some(rx);
+        self.is_downloading_ffmpeg = true;
+        self.status = self
+            .t("Установка FFmpeg через WinGet...", "Installing FFmpeg via WinGet...")
+            .to_owned();
+        let ctx_c = ctx.clone();
+        let fallback_msg = self
+            .t(
+                "Открыт сайт FFmpeg — скачай и укажи ffmpeg.exe",
+                "Opened FFmpeg download page — download and locate ffmpeg.exe",
+            )
+            .to_owned();
+
+        thread::spawn(move || {
+            let winget_bin = std::env::var("LOCALAPPDATA")
+                .map(|d| PathBuf::from(d).join("Microsoft").join("WindowsApps").join("winget.exe"))
+                .ok()
+                .filter(|p| p.is_file())
+                .unwrap_or_else(|| PathBuf::from("winget.exe"));
+
+            let mut cmd = Command::new(&winget_bin);
+            #[cfg(target_os = "windows")]
+            cmd.creation_flags(0x08000000);
+            let installed = cmd
+                .args([
+                    "install",
+                    "-e",
+                    "--id",
+                    "Gyan.FFmpeg",
+                    "--accept-package-agreements",
+                    "--accept-source-agreements",
+                    "--silent",
+                ])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+
+            if installed {
+                if let Some(found) = find_ffmpeg() {
+                    let _ = tx.send(Ok(found));
+                    ctx_c.request_repaint();
+                    return;
+                }
+            }
+            // Fallback: open official FFmpeg builds page in default browser
+            let mut open_cmd = Command::new(explorer_exe());
+            open_cmd.arg("https://www.gyan.dev/ffmpeg/builds/");
+            let _ = open_cmd.spawn();
+            let _ = tx.send(Err(fallback_msg));
+            ctx_c.request_repaint();
+        });
     }
 
     fn has_8d_selected(&self) -> bool {
@@ -1420,7 +1644,13 @@ impl BassBoostApp {
                     .to_owned();
                 return;
             }
-            let _ = std::fs::create_dir_all(&out_dir);
+            if let Err(e) = std::fs::create_dir_all(&out_dir) {
+                self.status = format!(
+                    "{}: {e}",
+                    self.t("Не удалось создать папку", "Failed to create folder")
+                );
+                return;
+            }
             list
         } else {
             Vec::new()
@@ -1437,9 +1667,7 @@ impl BassBoostApp {
         self.ffmpeg = Some(ffmpeg.clone());
 
         let mut ordered = self.selected_modes.clone();
-        if ordered.is_empty() {
-            ordered.push(2);
-        }
+        sanitize_modes(&mut ordered, self.multi_mode);
         ordered.sort_by_key(|&idx| {
             let expr = MODES[idx].filter_expr;
             if expr.starts_with("DYNAMIC_") {
@@ -1466,18 +1694,55 @@ impl BassBoostApp {
         let treble_db = self.treble_db;
         let anti_clip = self.anti_clip;
         let keep_metadata = self.keep_metadata;
-        let trim_start_sec = parse_time_sec(&self.trim_start);
-        let trim_end_sec = parse_time_sec(&self.trim_end);
-        let fade_in_sec = self.fade_in_sec;
-        let fade_out_sec = self.fade_out_sec;
+        let trim_start_sec = match parse_time_sec(&self.trim_start) {
+            Ok(v) => v,
+            Err(()) => {
+                self.status = self
+                    .t("Некорректное время «От» (пример: 0:30)", "Invalid 'From' time (e.g. 0:30)")
+                    .to_owned();
+                return;
+            }
+        };
+        let trim_end_sec = match parse_time_sec(&self.trim_end) {
+            Ok(v) => v,
+            Err(()) => {
+                self.status = self
+                    .t("Некорректное время «До» (пример: 1:30)", "Invalid 'To' time (e.g. 1:30)")
+                    .to_owned();
+                return;
+            }
+        };
+        if let (Some(s), Some(e)) = (trim_start_sec, trim_end_sec) {
+            if e <= s {
+                self.status = self
+                    .t("Время «До» должно быть больше «От»", "'To' time must be greater than 'From'")
+                    .to_owned();
+                return;
+            }
+        }
+        let fade_in_sec = if self.fade_in_sec.is_finite() {
+            self.fade_in_sec.clamp(0.0, 8.0)
+        } else {
+            0.0
+        };
+        let fade_out_sec = if self.fade_out_sec.is_finite() {
+            self.fade_out_sec.clamp(0.0, 8.0)
+        } else {
+            0.0
+        };
         let out_is_wav = self.format.ext() == "wav";
+        let supports_cover_out = matches!(self.format.ext(), "mp3" | "flac" | "m4a");
 
         let stem = input
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("output");
         let ext_str = self.format.ext();
-        let output = input.with_file_name(format!("{}{}.{}", stem, combined_suffix, ext_str));
+        let mut used_outputs: Vec<PathBuf> = Vec::new();
+        let output = unique_output_path(
+            input.with_file_name(format!("{}{}.{}", stem, combined_suffix, ext_str)),
+            &mut used_outputs,
+        );
         let codec_args: Vec<String> = self
             .format
             .codec_args()
@@ -1493,11 +1758,13 @@ impl BassBoostApp {
 
         let is_batch = !batch_files.is_empty();
         let jobs: Vec<(PathBuf, PathBuf)> = if is_batch {
+            used_outputs.clear();
             batch_files
                 .into_iter()
                 .map(|(src, out_base)| {
                     let s = src.file_stem().and_then(|x| x.to_str()).unwrap_or("output");
-                    let out = out_base.with_file_name(format!("{}{}.{}", s, combined_suffix, ext_str));
+                    let desired = out_base.with_file_name(format!("{}{}.{}", s, combined_suffix, ext_str));
+                    let out = unique_output_path(desired, &mut used_outputs);
                     (src, out)
                 })
                 .collect()
@@ -1516,6 +1783,15 @@ impl BassBoostApp {
         let done_arc = Arc::clone(&self.batch_done);
         let cancel_arc = Arc::clone(&self.cancel_flag);
         let cancelled_msg = self.t("Отменено", "Cancelled").to_owned();
+        let trim_oob_msg = self
+            .t(
+                "Интервал обрезки выходит за длительность файла",
+                "Trim range is outside the file duration",
+            )
+            .to_owned();
+        let empty_out_msg = self
+            .t("FFmpeg создал пустой файл", "FFmpeg produced an empty file")
+            .to_owned();
 
         let ctx_clone = ctx.clone();
         thread::spawn(move || {
@@ -1526,13 +1802,19 @@ impl BassBoostApp {
                     ctx_clone.request_repaint();
                     return;
                 }
-                let raw_dur = probe_duration(&ffmpeg, &job_in);
-                let eff_dur = match (trim_start_sec, trim_end_sec) {
-                    (Some(s), Some(e)) if e > s => (e - s).min((raw_dur - s).max(1.0)),
-                    (Some(s), _) => (raw_dur - s).max(1.0),
-                    (None, Some(e)) if e > 0.2 => e.min(raw_dur),
-                    _ => raw_dur,
-                };
+                let probed_dur = probe_duration(&ffmpeg, &job_in);
+                let raw_dur = probed_dur.unwrap_or(60.0);
+                let start = trim_start_sec.unwrap_or(0.0);
+                let end = trim_end_sec.map(|e| e.min(raw_dur)).unwrap_or(raw_dur);
+                if (trim_start_sec.is_some() || trim_end_sec.is_some())
+                    && (start >= raw_dur || end <= start || (end - start) < 0.05)
+                {
+                    let _ = tx.send(Err(trim_oob_msg));
+                    ctx_clone.request_repaint();
+                    return;
+                }
+                let eff_dur = (end - start).max(0.05);
+                let mut dur_cur = eff_dur;
 
                 let mut stages: Vec<String> = Vec::with_capacity(ordered.len());
                 let total = ordered.len();
@@ -1556,10 +1838,10 @@ impl BassBoostApp {
                             (false, pan_8d.build_filter(speed_8d))
                         }
                     } else if mode.filter_expr == "DYNAMIC_SLOW_TO_FAST" || mode.filter_expr == "DYNAMIC_FAST_TO_SLOW" {
-                        let dur = eff_dur;
+                        let dur = dur_cur;
                         let slow_first = mode.filter_expr == "DYNAMIC_SLOW_TO_FAST";
                         let n = (tempo_switches as usize + 1).clamp(2, 9);
-                        let split_labels: String = (0..n).map(|k| format!("[ts{k}]")).collect();
+                        let split_labels: String = (0..n).map(|k| format!("[ts_{stage_i}_{k}]")).collect();
                         let mut segs = Vec::with_capacity(n);
                         let mut concat_in = String::new();
                         for k in 0..n {
@@ -1568,15 +1850,20 @@ impl BassBoostApp {
                             let is_slow = if slow_first { k % 2 == 0 } else { k % 2 == 1 };
                             let rate = if is_slow { 0.72 } else { 1.38 };
                             let trim = if k + 1 == n {
-                                format!("atrim={t_start:.2}")
+                                format!("atrim={t_start:.3}")
                             } else {
-                                format!("atrim={t_start:.2}:{t_end:.2}")
+                                format!("atrim={t_start:.3}:{t_end:.3}")
                             };
                             segs.push(format!(
-                                "[ts{k}]{trim},asetpts=PTS-STARTPTS,asetrate=44100*{rate},aresample=44100[ta{k}]"
+                                "[ts_{stage_i}_{k}]{trim},asetpts=PTS-STARTPTS,asetrate=44100*{rate},aresample=44100[ta_{stage_i}_{k}]"
                             ));
-                            concat_in.push_str(&format!("[ta{k}]"));
+                            concat_in.push_str(&format!("[ta_{stage_i}_{k}]"));
                         }
+                        let slow_cnt = if slow_first { n.div_ceil(2) } else { n / 2 };
+                        let fast_cnt = n - slow_cnt;
+                        dur_cur = dur
+                            * (slow_cnt as f64 / (n as f64 * 0.72)
+                                + fast_cnt as f64 / (n as f64 * 1.38));
                         let bass_g = if slow_first { 14 } else { 18 };
                         (
                             true,
@@ -1586,6 +1873,7 @@ impl BassBoostApp {
                             ),
                         )
                     } else {
+                        dur_cur *= mode_duration_factor(mode);
                         (mode.filter_flag == "-filter_complex", mode.filter_expr.to_owned())
                     };
 
@@ -1611,11 +1899,13 @@ impl BassBoostApp {
                     post_filters.push(format!("volume={volume_db:.1}dB"));
                 }
                 if fade_in_sec > 0.05 {
-                    post_filters.push(format!("afade=t=in:st=0:d={fade_in_sec:.2}"));
+                    let d = (fade_in_sec as f64).min(dur_cur);
+                    post_filters.push(format!("afade=t=in:st=0:d={d:.2}"));
                 }
                 if fade_out_sec > 0.05 {
-                    let st = (eff_dur - fade_out_sec as f64).max(0.0);
-                    post_filters.push(format!("afade=t=out:st={st:.2}:d={fade_out_sec:.2}"));
+                    let d = (fade_out_sec as f64).min(dur_cur);
+                    let st = (dur_cur - d).max(0.0);
+                    post_filters.push(format!("afade=t=out:st={st:.2}:d={d:.2}"));
                 }
                 if anti_clip {
                     post_filters.push("alimiter=limit=0.89:attack=2:release=50".to_owned());
@@ -1629,25 +1919,29 @@ impl BassBoostApp {
 
                 let filter_expr = stages.join(";");
 
+                // Write to a temporary sibling file, then rename atomically on success
+                let part_name = format!(
+                    ".{}.part.{}",
+                    job_out.file_stem().and_then(|s| s.to_str()).unwrap_or("out"),
+                    ext_str
+                );
+                let job_part = job_out.with_file_name(part_name);
+                let safe_in = safe_ffmpeg_path(&job_in);
+                let safe_part = safe_ffmpeg_path(&job_part);
+
                 let mut cmd = Command::new(&ffmpeg);
                 #[cfg(target_os = "windows")]
                 cmd.creation_flags(0x08000000);
 
-                cmd.arg("-y");
+                cmd.args(["-nostdin", "-hide_banner", "-nostats", "-y"]);
                 if let Some(s) = trim_start_sec {
                     cmd.arg("-ss").arg(format!("{s:.3}"));
                 }
-                if let Some(e) = trim_end_sec {
-                    let dur_arg = match trim_start_sec {
-                        Some(s) if e > s => e - s,
-                        _ => e,
-                    };
-                    if dur_arg > 0.1 {
-                        cmd.arg("-t").arg(format!("{dur_arg:.3}"));
-                    }
+                if trim_start_sec.is_some() || trim_end_sec.is_some() {
+                    cmd.arg("-t").arg(format!("{eff_dur:.3}"));
                 }
                 cmd.arg("-i")
-                    .arg(&job_in)
+                    .arg(&safe_in)
                     .arg("-filter_complex")
                     .arg(&filter_expr)
                     .arg("-map")
@@ -1659,28 +1953,87 @@ impl BassBoostApp {
                     .map(|e| e.to_ascii_lowercase())
                     .unwrap_or_default();
                 let is_video_src = matches!(in_ext.as_str(), "mp4" | "mkv" | "webm" | "mov");
+                let input_marks_attached_pic = matches!(
+                    in_ext.as_str(),
+                    "mp3" | "flac" | "m4a" | "aac" | "ogg" | "opus" | "wma" | "aiff" | "aif" | "wav"
+                );
                 if keep_metadata {
                     cmd.arg("-map_metadata").arg("0");
-                    if !out_is_wav && !is_video_src {
+                    if supports_cover_out && input_marks_attached_pic && !is_video_src {
                         cmd.args(["-map", "0:v?", "-c:v", "copy"]);
+                    } else if !out_is_wav {
+                        cmd.arg("-vn");
                     }
                 } else {
                     cmd.args(["-map_metadata", "-1"]);
+                    if !out_is_wav {
+                        cmd.arg("-vn");
+                    }
                 }
 
                 for arg in &codec_args {
                     cmd.arg(arg);
                 }
-                cmd.arg(&job_out);
+                cmd.arg(&safe_part)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped());
 
-                match cmd.output() {
-                    Ok(out) if out.status.success() => {
+                let mut child = match cmd.spawn() {
+                    Ok(c) => c,
+                    Err(e) => {
+                        let _ = tx.send(Err(format!("Failed to launch ffmpeg: {e}")));
+                        ctx_clone.request_repaint();
+                        return;
+                    }
+                };
+
+                let stderr_pipe = child.stderr.take();
+                let stderr_handle = thread::spawn(move || {
+                    let mut buf = String::new();
+                    if let Some(mut s) = stderr_pipe {
+                        let _ = s.read_to_string(&mut buf);
+                    }
+                    buf
+                });
+
+                let status = loop {
+                    if cancel_arc.load(Ordering::Relaxed) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = std::fs::remove_file(&job_part);
+                        let _ = tx.send(Err(cancelled_msg));
+                        ctx_clone.request_repaint();
+                        return;
+                    }
+                    match child.try_wait() {
+                        Ok(Some(st)) => break Ok(st),
+                        Ok(None) => thread::sleep(Duration::from_millis(40)),
+                        Err(e) => break Err(e),
+                    }
+                };
+                let stderr_text = stderr_handle.join().unwrap_or_default();
+
+                match status {
+                    Ok(st) if st.success() => {
+                        let sz = std::fs::metadata(&job_part).map(|m| m.len()).unwrap_or(0);
+                        if sz < 128 {
+                            let _ = std::fs::remove_file(&job_part);
+                            let _ = tx.send(Err(empty_out_msg));
+                            ctx_clone.request_repaint();
+                            return;
+                        }
+                        if let Err(e) = std::fs::rename(&job_part, &job_out) {
+                            let _ = std::fs::remove_file(&job_part);
+                            let _ = tx.send(Err(format!("Failed to save output: {e}")));
+                            ctx_clone.request_repaint();
+                            return;
+                        }
                         done_arc.store(job_i + 1, Ordering::Relaxed);
                         ctx_clone.request_repaint();
                     }
-                    Ok(out) => {
-                        let err = String::from_utf8_lossy(&out.stderr);
-                        let tail = err
+                    Ok(_) => {
+                        let _ = std::fs::remove_file(&job_part);
+                        let tail = stderr_text
                             .lines()
                             .rev()
                             .take(4)
@@ -1699,13 +2052,19 @@ impl BassBoostApp {
                         return;
                     }
                     Err(e) => {
-                        let _ = tx.send(Err(format!("Failed to launch ffmpeg: {e}")));
+                        let _ = std::fs::remove_file(&job_part);
+                        let _ = tx.send(Err(format!("FFmpeg wait error: {e}")));
                         ctx_clone.request_repaint();
                         return;
                     }
                 }
             }
-            let loudness = if total_jobs == 1 {
+            if cancel_arc.load(Ordering::Relaxed) {
+                let _ = tx.send(Err(cancelled_msg));
+                ctx_clone.request_repaint();
+                return;
+            }
+            let loudness = if !is_batch && final_target.is_file() {
                 measure_loudness(&ffmpeg, &final_target)
             } else {
                 None
@@ -1719,30 +2078,63 @@ impl BassBoostApp {
 impl eframe::App for BassBoostApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(rx) = &self.rx {
-            if let Ok(result) = rx.try_recv() {
-                self.is_processing = false;
-                self.rx = None;
-                match result {
-                    Ok((out, loudness)) => {
-                        let name = out.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                        self.status = if let Some((lufs, peak)) = loudness {
-                            format!(
-                                "{}: {}  •  {:.1} LUFS / {:.1} dBTP",
-                                self.t("Готово", "Done"),
-                                name,
-                                lufs,
-                                peak
-                            )
-                        } else {
-                            format!("{}: {}", self.t("Готово", "Done"), name)
-                        };
-                        self.last_output = Some(out);
-                        self.refresh_folder();
-                    }
-                    Err(err) => {
-                        self.status = format!("{}: {err}", self.t("Ошибка", "Error"));
+            match rx.try_recv() {
+                Ok(result) => {
+                    self.is_processing = false;
+                    self.rx = None;
+                    match result {
+                        Ok((out, loudness)) => {
+                            let name = out.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                            self.status = if let Some((lufs, peak)) = loudness {
+                                format!(
+                                    "{}: {}  •  {:.1} LUFS / {:.1} dBTP",
+                                    self.t("Готово", "Done"),
+                                    name,
+                                    lufs,
+                                    peak
+                                )
+                            } else {
+                                format!("{}: {}", self.t("Готово", "Done"), name)
+                            };
+                            self.last_output = Some(out);
+                            self.refresh_folder();
+                        }
+                        Err(err) => {
+                            self.status = format!("{}: {err}", self.t("Ошибка", "Error"));
+                        }
                     }
                 }
+                Err(TryRecvError::Disconnected) => {
+                    self.is_processing = false;
+                    self.rx = None;
+                    self.status = self
+                        .t("Обработка прервана неожиданно", "Processing stopped unexpectedly")
+                        .to_owned();
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+
+        if let Some(rx) = &self.ffmpeg_dl_rx {
+            match rx.try_recv() {
+                Ok(Ok(path)) => {
+                    self.is_downloading_ffmpeg = false;
+                    self.ffmpeg_dl_rx = None;
+                    self.ffmpeg = Some(path);
+                    self.status = self
+                        .t("FFmpeg установлен и подключён!", "FFmpeg installed and connected!")
+                        .to_owned();
+                }
+                Ok(Err(msg)) => {
+                    self.is_downloading_ffmpeg = false;
+                    self.ffmpeg_dl_rx = None;
+                    self.status = msg;
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.is_downloading_ffmpeg = false;
+                    self.ffmpeg_dl_rx = None;
+                }
+                Err(TryRecvError::Empty) => {}
             }
         }
 
@@ -1784,14 +2176,14 @@ impl eframe::App for BassBoostApp {
         };
         let col_k = 1.0 - (-dt_col * 11.0).exp();
         let mut col_animating = false;
-        for i in 0..8 {
-            for ch in 0..3 {
-                let diff = target_pal[i][ch] - self.cur_palette[i][ch];
+        for (cur_row, tgt_row) in self.cur_palette.iter_mut().zip(target_pal.iter()) {
+            for (cur_ch, &tgt_ch) in cur_row.iter_mut().zip(tgt_row.iter()) {
+                let diff = tgt_ch - *cur_ch;
                 if diff.abs() > 0.4 {
-                    self.cur_palette[i][ch] += diff * col_k;
+                    *cur_ch += diff * col_k;
                     col_animating = true;
                 } else {
-                    self.cur_palette[i][ch] = target_pal[i][ch];
+                    *cur_ch = tgt_ch;
                 }
             }
         }
@@ -1992,8 +2384,25 @@ impl eframe::App for BassBoostApp {
                         }
                     }
 
-                    if self.ffmpeg.is_none()
-                        && ui
+                    if self.ffmpeg.is_none() {
+                        let dl_lbl = if self.is_downloading_ffmpeg {
+                            self.t("Установка FFmpeg...", "Installing FFmpeg...")
+                        } else {
+                            self.t("Скачать FFmpeg", "Download FFmpeg")
+                        };
+                        if ui
+                            .add_enabled(
+                                !self.is_downloading_ffmpeg,
+                                egui::Button::new(egui::RichText::new(dl_lbl).color(on_primary))
+                                    .fill(accent)
+                                    .corner_radius(egui::CornerRadius::same(12))
+                                    .min_size(egui::vec2(138.0, 40.0)),
+                            )
+                            .clicked()
+                        {
+                            self.start_ffmpeg_download(ctx);
+                        }
+                        if ui
                             .add(
                                 egui::Button::new(self.t("Указать ffmpeg.exe", "Locate ffmpeg.exe"))
                                     .fill(secondary_container)
@@ -2001,15 +2410,16 @@ impl eframe::App for BassBoostApp {
                                     .min_size(egui::vec2(144.0, 40.0)),
                             )
                             .clicked()
-                    {
-                        if let Some(file) = rfd::FileDialog::new()
-                            .add_filter("ffmpeg.exe", &["exe"])
-                            .pick_file()
                         {
-                            self.ffmpeg = Some(file);
-                            self.status = self
-                                .t("FFmpeg подключён", "FFmpeg connected")
-                                .to_owned();
+                            if let Some(file) = rfd::FileDialog::new()
+                                .add_filter("ffmpeg.exe", &["exe"])
+                                .pick_file()
+                            {
+                                self.ffmpeg = Some(file);
+                                self.status = self
+                                    .t("FFmpeg подключён", "FFmpeg connected")
+                                    .to_owned();
+                            }
                         }
                     }
 
@@ -2026,7 +2436,7 @@ impl eframe::App for BassBoostApp {
                             )
                             .clicked()
                         {
-                            let _ = Command::new("explorer").arg("/select,").arg(out).spawn();
+                            let _ = Command::new(explorer_exe()).arg("/select,").arg(out).spawn();
                         }
                     }
 
@@ -2516,27 +2926,41 @@ impl eframe::App for BassBoostApp {
                                     ui.label(egui::RichText::new(self.t("Обрезка и Fade", "Trim & Fade")).size(12.0).color(text_secondary));
                                     ui.horizontal(|ui| {
                                         ui.label(egui::RichText::new(self.t("От", "From")).size(11.0).color(text_muted));
-                                        ui.add(
-                                            egui::TextEdit::singleline(&mut self.trim_start)
-                                                .desired_width(58.0)
-                                                .hint_text("0:00"),
-                                        );
+                                        if ui
+                                            .add(
+                                                egui::TextEdit::singleline(&mut self.trim_start)
+                                                    .desired_width(58.0)
+                                                    .hint_text("0:00"),
+                                            )
+                                            .lost_focus()
+                                        {
+                                            self.save_settings();
+                                        }
                                         ui.label(egui::RichText::new(self.t("До", "To")).size(11.0).color(text_muted));
-                                        ui.add(
-                                            egui::TextEdit::singleline(&mut self.trim_end)
-                                                .desired_width(58.0)
-                                                .hint_text("1:30"),
-                                        );
+                                        if ui
+                                            .add(
+                                                egui::TextEdit::singleline(&mut self.trim_end)
+                                                    .desired_width(58.0)
+                                                    .hint_text("1:30"),
+                                            )
+                                            .lost_focus()
+                                        {
+                                            self.save_settings();
+                                        }
                                     });
                                     ui.horizontal(|ui| {
                                         ui.label(egui::RichText::new(format!("Fade In {:.1}s", self.fade_in_sec)).size(11.0).color(text_muted));
                                         ui.spacing_mut().slider_width = 72.0;
-                                        ui.add(egui::Slider::new(&mut self.fade_in_sec, 0.0_f32..=8.0_f32).show_value(false));
+                                        if ui.add(egui::Slider::new(&mut self.fade_in_sec, 0.0_f32..=8.0_f32).show_value(false)).changed() {
+                                            self.save_settings();
+                                        }
                                     });
                                     ui.horizontal(|ui| {
                                         ui.label(egui::RichText::new(format!("Fade Out {:.1}s", self.fade_out_sec)).size(11.0).color(text_muted));
                                         ui.spacing_mut().slider_width = 66.0;
-                                        ui.add(egui::Slider::new(&mut self.fade_out_sec, 0.0_f32..=8.0_f32).show_value(false));
+                                        if ui.add(egui::Slider::new(&mut self.fade_out_sec, 0.0_f32..=8.0_f32).show_value(false)).changed() {
+                                            self.save_settings();
+                                        }
                                     });
 
                                     if self.has_tempo_ramp_selected() {
@@ -2699,9 +3123,8 @@ impl eframe::App for BassBoostApp {
                                             };
                                             if ui.selectable_label(self.multi_mode, stack_lbl).clicked() {
                                                 self.multi_mode = !self.multi_mode;
-                                                if !self.multi_mode && self.selected_modes.len() > 1 {
-                                                    self.selected_modes.truncate(1);
-                                                }
+                                                sanitize_modes(&mut self.selected_modes, self.multi_mode);
+                                                self.save_settings();
                                             }
                                         });
                                     });
@@ -2792,6 +3215,7 @@ impl eframe::App for BassBoostApp {
                                                 self.selected_preset_idx = Some(i);
                                                 self.selected_modes = p.modes;
                                                 self.multi_mode = p.multi_mode;
+                                                sanitize_modes(&mut self.selected_modes, self.multi_mode);
                                                 self.volume_level = p.volume_level;
                                                 self.bass_level = p.bass_level;
                                                 self.sub_hz = p.sub_hz;
@@ -2936,6 +3360,8 @@ impl eframe::App for BassBoostApp {
                                                     } else {
                                                         self.selected_modes = vec![idx];
                                                     }
+                                                    sanitize_modes(&mut self.selected_modes, self.multi_mode);
+                                                    self.save_settings();
                                                 }
                                             }
                                             if !any_shown {
