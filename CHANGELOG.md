@@ -2,6 +2,15 @@
 
 All notable changes to **BassBoost Studio** are documented in this file.
 
+## [0.7.2] — 2026-12-24
+### Added & Fixed / Добавлено и исправлено
+- **One-Click Download FFmpeg Button:** installs `Gyan.FFmpeg` via WinGet and auto-connects when FFmpeg is missing.
+- **Cover Art Fix (`OGG` / `Opus` / `MKA → M4A`):** prevents 0-byte failed exports by copying cover art only for compatible containers.
+- **Instant Cancellation:** `spawn()` + `try_wait()` + `child.kill()` immediately stops FFmpeg and removes `.part` files.
+- **Zero File Overwrites:** temporary `.part` writes and automatic filename deduplication (` (1)`, ` (2)`).
+- **48 kHz Tempo Accuracy & Exact Fade-Out:** `aresample=44100` before `asetrate`, per-stage duration tracking, and short-clip `probe_duration`.
+- **Security & CI Hardening:** `%SystemRoot%\explorer.exe`, no `Downloads` FFmpeg scan, strict `NaN`/trim validation, full settings persistence, cleaned `Cargo.lock`, and `SHA256SUMS.txt` in releases.
+
 ## [0.7.1] — 2026-12-11 — Winter Update
 ### Added / Добавлено
 - **Interactive Snowfall & Twinkling Fairy-Lights Garland** with a quick snowflake toggle button in the top bar.

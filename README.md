@@ -24,7 +24,7 @@
 
   <p>
     <a href="https://tulyt.github.io/bassboost-studio/"><strong>🌐 Website</strong></a> &nbsp;·&nbsp;
-    <a href="https://github.com/tulyt/bassboost-studio/releases/latest"><strong>⬇️ Download v0.7.1 (.exe)</strong></a> &nbsp;·&nbsp;
+    <a href="https://github.com/tulyt/bassboost-studio/releases/latest"><strong>⬇️ Download v0.7.2 (.exe)</strong></a> &nbsp;·&nbsp;
     <a href="#-audio-pipeline"><strong>⚙️ Pipeline</strong></a> &nbsp;·&nbsp;
     <a href="#-all-46-audio-modes"><strong>🎛️ 46 Modes</strong></a> &nbsp;·&nbsp;
     <a href="#-quick-start"><strong>🚀 Quick Start</strong></a> &nbsp;·&nbsp;
@@ -205,14 +205,14 @@ Browse interactively with instant RU/EN search on the [live website](https://tul
 
 ## 🚀 Quick Start
 
-### 1. Install FFmpeg
+### 1. Install FFmpeg (or click "Download FFmpeg" in the app)
 ```powershell
 winget install Gyan.FFmpeg
 ```
-*(Or place `ffmpeg.exe` next to `bassboost_studio.exe` — the app auto-detects FFmpeg in `PATH`, `C:\ffmpeg`, `WinGet`, `Scoop`, `Chocolatey`, and `Downloads`.)*
+*(If FFmpeg is missing, **BassBoost Studio v0.7.2+** shows a one-click **Download FFmpeg** button that installs `Gyan.FFmpeg` via WinGet automatically, or you can place `ffmpeg.exe` next to `bassboost_studio.exe`.)*
 
 ### 2. Download & Run
-Download the latest portable binary from [**GitHub Releases**](https://github.com/tulyt/bassboost-studio/releases/latest) and launch `bassboost_studio.exe`.
+Download the latest portable binary (and `SHA256SUMS.txt`) from [**GitHub Releases**](https://github.com/tulyt/bassboost-studio/releases/latest) and launch `bassboost_studio.exe`.
 
 > [!NOTE]
 > **Windows SmartScreen:** Because this is a free, unsigned open-source `.exe`, Windows may show a one-time *"Windows protected your PC"* dialog. Every release binary is compiled transparently from this repository's source code via [GitHub Actions](https://github.com/tulyt/bassboost-studio/actions/workflows/ci-release.yml), or you can compile it yourself in one command below.
@@ -242,7 +242,7 @@ Output binary: `target\release\bassboost_studio.exe`.
 - **Точная настройка звука:** громкость (`1–60`), сила баса (`1–60`), выбор частоты саб-баса (`35 / 50 / 65 / 80 Hz`), высокие (`Treble -6..+12 dB`), лимитер без клиппинга (`-1 dBTP`), обрезка **От / До**, **Fade In / Out**, сохранение **ID3-тегов и обложки**, замер громкости **EBU R128 LUFS / dBTP**.
 - **Интерактивный 8D-пад и смена темпа:** рисуй траекторию `L <-> R` мышкой и настраивай плавные переходы `Slow ↔ Fast` (`1x–8x`).
 - **11 живых тем Material Design 3 + ❄️ Зимний вайб:** выпадающее меню с мгновенным предпросмотром и плавным переливом (включая тему `Frost`), интерактивный снегопад, мерцающая гирлянда, кнопка-снежинка в шапке, запуск во весь экран и переключатель **RU / EN**.
-- **18 входных и 7 выходных форматов:** `MP3 320 kbps`, `FLAC`, `WAV 16-bit`, `WAV 32-bit float`, `OGG`, `M4A`, `OPUS`.
+- **18 входных и 7 выходных форматов:** `MP3 320 kbps`, `FLAC`, `WAV 16-bit`, `WAV 32-bit float`, `OGG`, `M4A`, `OPUS`, мгновенная отмена рендера, защита от перезаписи файлов и кнопка **«Скачать FFmpeg»** в 1 клик.
 
 ---
 
