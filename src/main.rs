@@ -926,7 +926,7 @@ fn draw_md3_lobe_shape(
     rot: f32,
     fill: egui::Color32,
 ) {
-    let segments = 72_usize;
+    let segments = 48_usize;
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(center, fill);
     for i in 0..=segments {
@@ -1192,7 +1192,7 @@ fn init_snowflakes() -> Vec<Snowflake> {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         ((seed >> 8) & 0xFFFF) as f32 / 65535.0
     };
-    (0..58)
+    (0..36)
         .map(|_| {
             let depth = next_f();
             Snowflake {
@@ -2187,8 +2187,11 @@ impl eframe::App for BassBoostApp {
                 }
             }
         }
+        let is_active_window =
+            ctx.input(|i| i.focused && !i.viewport().minimized.unwrap_or(false));
+        let mut fast_anim = col_animating || self.is_processing || self.is_downloading_ffmpeg;
         if col_animating {
-            ctx.request_repaint();
+            ctx.request_repaint_after(Duration::from_millis(16));
         }
         let bg = arr_to_color(self.cur_palette[0]);
         let surface = arr_to_color(self.cur_palette[1]);
@@ -2288,7 +2291,7 @@ impl eframe::App for BassBoostApp {
                         let center = cookie_rect.center();
                         let r_base = 25.0_f32 * scale;
                         let rot = self.cookie_angle;
-                        let segments = 108_usize;
+                        let segments = 54_usize;
                         let mut mesh = egui::Mesh::default();
                         mesh.colored_vertex(center, fill_col);
                         for i in 0..=segments {
@@ -2318,7 +2321,9 @@ impl eframe::App for BassBoostApp {
                             egui::Stroke::NONE,
                         ));
                     }
-                    ctx.request_repaint();
+                    if cookie_resp.hovered() || self.is_processing {
+                        fast_anim = true;
+                    }
 
                     let lbl_resp = ui.add(
                         egui::Label::new(
@@ -2507,7 +2512,15 @@ impl eframe::App for BassBoostApp {
                         col_c,
                     );
                 }
-                ctx.request_repaint();
+                if is_active_window {
+                    if fast_anim {
+                        ctx.request_repaint_after(Duration::from_millis(16));
+                    } else if self.winter_mode {
+                        ctx.request_repaint_after(Duration::from_millis(33));
+                    } else {
+                        ctx.request_repaint_after(Duration::from_millis(50));
+                    }
+                }
 
                 // Quiet top bar
                 ui.horizontal(|ui| {
@@ -3385,7 +3398,7 @@ impl eframe::App for BassBoostApp {
             ));
             let srect = ctx.screen_rect();
             let now_w = ctx.input(|i| i.time) as f32;
-            let dt_w = dt_col;
+            let dt_w = if is_active_window { dt_col } else { 0.0 };
 
             // Festive fairy-lights garland along the top edge
             let bulbs = 22_usize;
@@ -3460,7 +3473,6 @@ impl eframe::App for BassBoostApp {
                     winter_p.circle_filled(egui::pos2(sx, sy), f.r, col);
                 }
             }
-            ctx.request_repaint();
         }
 
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
